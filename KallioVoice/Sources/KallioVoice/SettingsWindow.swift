@@ -83,7 +83,13 @@ private struct SettingsView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Section {
-                    TextField("名乗り", text: $settings.emailIntro, prompt: Text("例：株式会社〇〇の山田です。"))
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("名乗り")
+                        TextEditor(text: $settings.emailIntro)
+                            .font(.body)
+                            .frame(minHeight: 50)
+                            .overlay(RoundedRectangle(cornerRadius: 4).stroke(.quaternary))
+                    }
                     VStack(alignment: .leading, spacing: 4) {
                         Text("署名")
                         TextEditor(text: $settings.emailSignature)
@@ -94,7 +100,7 @@ private struct SettingsView: View {
                 } header: {
                     Text("メール返信")
                 } footer: {
-                    Text("名乗りは、返信文の冒頭の挨拶（お世話になっております。）の直後に入ります。署名は、返信文の最後にそのまま付けます（LLM には書かせません）。チャット返信には付けません。空にすると入れません。")
+                    Text("名乗り（例：株式会社〇〇の山田です。）は、返信文の冒頭の挨拶（お世話になっております。）の直後に入ります。署名は、返信文の最後にそのまま付けます（LLM には書かせません）。チャット返信には付けません。空にすると入れません。")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Section("一般") {

@@ -26,10 +26,22 @@ LLAMA="$(dirname "$BIN")/llama.framework"
 [ -d "$LLAMA" ] || LLAMA=".build/artifacts/kalliovoice/llama/llama.xcframework/macos-arm64_x86_64/llama.framework"
 cp -R "$LLAMA" "$APP/Contents/Frameworks/"
 
-IDENTITY="${SIGN_IDENTITY:-$(security find-identity -v -p codesigning | awk -F'"' 'NR==1 && /"/ {print $2}')}"
+# 署名 ID：SIGN_IDENTITY の指定 → Apple の開発用証明書（Apple Development）→ 最初に見つかったもの → ad-hoc の順に選ぶ。
+IDS="$(security find-identity -v -p codesigning)"
+IDENTITY="${SIGN_IDENTITY:-$(echo "$IDS" | awk -F'"' '/"Apple Development:/ {print $2; exit}')}"
+IDENTITY="${IDENTITY:-$(echo "$IDS" | awk -F'"' 'NR==1 && /"/ {print $2}')}"
 IDENTITY="${IDENTITY:--}"
+ENT=Resources/KallioVoice.entitlements
+# Team ID の付いた証明書（Apple Development / Developer ID）なら、アプリと llama.framework が同じ Team ID になるので、
+# ライブラリの検証を外す必要がない。外す設定（disable-library-validation）を除いた entitlements で署名する。
+if [[ "$IDENTITY" == "Apple Development:"* || "$IDENTITY" == "Developer ID Application:"* ]]; then
+  ENT="$(mktemp -t kv-ent).plist"
+  cp Resources/KallioVoice.entitlements "$ENT"
+  /usr/libexec/PlistBuddy -c "Delete :com.apple.security.cs.disable-library-validation" "$ENT" 2>/dev/null || true
+  echo "library validation: on"
+fi
 codesign --force --sign "$IDENTITY" --options runtime "$APP/Contents/Frameworks/llama.framework"
 codesign --force --sign "$IDENTITY" --options runtime \
-  --entitlements Resources/KallioVoice.entitlements "$APP"
+  --entitlements "$ENT" "$APP"
 echo "signed with: $IDENTITY"
 echo "built: $PWD/$APP"

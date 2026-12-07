@@ -25,9 +25,10 @@ Mac のどのアプリでも、ショートカットを押して話すと、整�
 open build/KallioVoice.app
 ```
 
-- `build/KallioVoice.app` にまとめて署名する。署名は最初に見つかったコード署名 ID を使う（`SIGN_IDENTITY="名前" ./scripts/build-app.sh` で指定）。ad-hoc 署名だと、ビルドのたびにマイク・アクセシビリティの許可が外れることがあるので、キーチェーンアクセスの「証明書アシスタント」で自己署名のコード署名証明書を作っておくとよい。
+- `build/KallioVoice.app` にまとめて署名する。署名は Apple の開発用証明書（Apple Development。Xcode の Settings › Accounts で Apple ID を追加し、Manage Certificates で作る）があればそれを、無ければ最初に見つかったコード署名 ID を使う（`SIGN_IDENTITY="名前" ./scripts/build-app.sh` で指定）。開発用証明書で「unable to build chain」と出るときは、Apple の中間証明書 [AppleWWDRCAG3.cer](https://www.apple.com/certificateauthority/AppleWWDRCAG3.cer) をキーチェーンに入れる。ad-hoc 署名だと、ビルドのたびにマイク・アクセシビリティの許可が外れることがあるので、キーチェーンアクセスの「証明書アシスタント」で自己署名のコード署名証明書を作っておくとよい。
 - Xcode が無く Command Line Tools だけの場合、build-app.sh は入っている macOS 26 系の SDK を自動で使う（Command Line Tools 27 の macOS 27 SDK では SwiftUI のマクロのプラグインが無くビルドできないため）。
-- 同梱の llama.cpp（.gguf 用）を読み込むため、entitlements でライブラリの検証を外している（自己署名の ID には Team ID が無いため）。
+- 同梱の llama.cpp（.gguf 用）は、開発用証明書で署名すればアプリと同じ Team ID になり、ライブラリの検証を外さずに読み込める。自己署名の ID（Team ID なし）のときだけ、entitlements でライブラリの検証を外す。
+- 署名する ID を変えると、マイク・アクセシビリティ・画面収録・入力監視の許可をやり直す必要がある。
 
 ## 許可（システム設定 › プライバシーとセキュリティ）
 
@@ -66,6 +67,7 @@ open build/KallioVoice.app
 ### 設定画面（メニュー ›「設定…」）
 
 - **ショートカット**：音声入力と、メール・チャット返信
+- **メール返信**：名乗り（挨拶の直後に入る）と署名（最後にそのまま付く）
 - **一般**：ログイン時に自動で起動する
 - **マイク**
 - **モデル**：清書と返信に使う LLM。既定は Apple のモデル。`~/Library/Application Support/KallioVoice/Models/` に .gguf を置くと選べる（中国系のモデルは使えない設定）。.gguf は言い直しの語が聞こえたときに読み込み、10分使わなければ外してメモリを返す
