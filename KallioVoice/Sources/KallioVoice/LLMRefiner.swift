@@ -34,7 +34,8 @@ actor LLMRefiner {
     /// メール返信モードの指示文（CLAUDE.md の仕様に、作り話を防ぐ決まりを足したもの）。
     static let emailPrompt = """
     日本のビジネスメール作成アシスタント。返信元のメールと、音声で入力された要点（誰宛か、結論、日程、要望など）をもとに、簡潔で丁寧な返信文を作成する。件名は不要。宛名（わかる場合）と挨拶から結びまでの本文だけを出力する。解説や前置きは書かない。
-    日付・時刻・金額・数量・人名・社名は、要点か返信元のメールにあるものだけを使い、新しく作らない。要点に無い約束や事実を足さない。署名（差出人の名前）は書かない。返信元のメールが「なし」のときは、要点だけから作成する。
+    日付・時刻・金額・数量・人名・社名は、要点か返信元のメールにあるものだけを使い、新しく作らない。要点に無い約束や事実を足さない。署名（差出人の名前・連絡先）は書かない（あとで付ける）。返信元のメールが「なし」のときは、要点だけから作成する。
+    「名乗り」が与えられたときは、冒頭の挨拶（「お世話になっております。」など）の直後に、その文をそのまま入れる。
     """
 
     /// チャット返信の指示文（Teams・Slack など。複数人のやり取りを選んで返信するとき）。
@@ -49,11 +50,13 @@ actor LLMRefiner {
     static let emailSourceLimit = 2500
 
     /// メール返信モード：返信文を作る。onPartial に途中の文を渡す（HUD に流す）。timeout を超えたら nil。
-    nonisolated func composeReply(source: String?, points: String, chat: Bool = false, timeout: Duration,
+    nonisolated func composeReply(source: String?, points: String, chat: Bool = false, intro: String = "", timeout: Duration,
                                   onPartial: @escaping @Sendable (String) -> Void) async -> (String?, Outcome) {
         // チャットは新しい発言が後ろに来るので末尾を、メールは新しいメールが先頭に来るので先頭を渡す。
         let src = source.map { chat ? String($0.suffix(Self.emailSourceLimit)) : String($0.prefix(Self.emailSourceLimit)) } ?? "なし"
-        let user = chat ? "チャットのやり取り:\n\(src)\n\n要点:\n\(points)" : "返信元のメール:\n\(src)\n\n要点:\n\(points)"
+        let introLine = intro.trimmingCharacters(in: .whitespacesAndNewlines)
+        let user = chat ? "チャットのやり取り:\n\(src)\n\n要点:\n\(points)"
+            : "返信元のメール:\n\(src)\n\n要点:\n\(points)" + (introLine.isEmpty ? "" : "\n\n名乗り:\n\(introLine)")
         let system = chat ? Self.chatPrompt : Self.emailPrompt
         return await withTaskGroup(of: (String?, Outcome).self) { group in
             group.addTask {

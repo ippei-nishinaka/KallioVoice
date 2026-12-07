@@ -70,7 +70,7 @@ final class LlamaModel: @unchecked Sendable {
         model = m
         context = c
         vocab = llama_model_get_vocab(m)
-        template = llama_model_chat_template(m, nil).map { String(cString: $0) }
+        template = llama_model_chat_template(m, nil).map { String(validatingCString: $0) ?? "" }
         name = file
     }
 
@@ -87,7 +87,7 @@ final class LlamaModel: @unchecked Sendable {
     private static func meta(_ m: OpaquePointer, _ key: String) -> String? {
         var buf = [CChar](repeating: 0, count: 256)
         let n = llama_model_meta_val_str(m, key, &buf, buf.count)
-        return n > 0 ? String(cString: buf) : nil
+        return n > 0 ? String(decoding: buf.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self) : nil
     }
 
     /// 1回の依頼を生成する（greedy、履歴は持ち越さない）。途中で Task が取り消されたら止める。
@@ -106,10 +106,9 @@ final class LlamaModel: @unchecked Sendable {
             llama_memory_clear(memory, true)
             keep = 0
         }
-        var rest = Array(tokens[keep...])
-        let n = Int32(rest.count)
-        let rc = rest.withUnsafeMutableBufferPointer { llama_decode(context, llama_batch_get_one($0.baseAddress, n)) }
+        let rc = Self.process(context, tokens[keep...], from: Int32(keep))
         guard rc == 0 else { llama_memory_clear(memory, true); cached = []; throw LoadError.contextFailed }
+        var nextPos = Int32(tokens.count)
         cached = tokens
         lastReused = keep
 
@@ -126,12 +125,13 @@ final class LlamaModel: @unchecked Sendable {
         }
         for _ in 0..<maxTokens {
             if Task.isCancelled { throw CancellationError() }
-            var tok = llama_sampler_sample(sampler, context, -1)
+            let tok = llama_sampler_sample(sampler, context, -1)
             if llama_vocab_is_eog(vocab, tok) { break }
             bytes += piece(tok)
             produced += 1
-            let r = llama_decode(context, llama_batch_get_one(&tok, 1))
+            let r = Self.process(context, [tok][...], from: nextPos)
             guard r == 0 else { break }
+            nextPos += 1
             cached.append(tok)
         }
         var out = String(decoding: bytes, as: UTF8.self)
@@ -158,9 +158,7 @@ final class LlamaModel: @unchecked Sendable {
         var pos = 0
         while pos < tokens.count {
             let n = min(1024, tokens.count - pos)
-            let rc = tokens[pos..<(pos + n)].withContiguousMutableStorageIfAvailable { buf -> Int32 in
-                llama_decode(ctx, llama_batch_get_one(buf.baseAddress, Int32(n)))
-            } ?? -1
+            let rc = Self.process(ctx, tokens[pos..<(pos + n)], from: Int32(pos))
             guard rc == 0 else { throw LoadError.contextFailed }
             pos += n
         }
@@ -178,16 +176,33 @@ final class LlamaModel: @unchecked Sendable {
         }
         for _ in 0..<maxTokens {
             if Task.isCancelled { throw CancellationError() }
-            var tok = llama_sampler_sample(sampler, ctx, -1)
+            let tok = llama_sampler_sample(sampler, ctx, -1)
             if llama_vocab_is_eog(vocab, tok) { break }
             bytes += piece(tok)
             produced += 1
             if produced % 4 == 0, let onText { onText(String(decoding: bytes, as: UTF8.self)) }
-            guard llama_decode(ctx, llama_batch_get_one(&tok, 1)) == 0 else { break }
+            guard Self.process(ctx, [tok][...], from: Int32(pos)) == 0 else { break }
+            pos += 1
         }
         var out = String(decoding: bytes, as: UTF8.self)
         if let r = out.range(of: "final<|message|>", options: .backwards) { out = String(out[r.upperBound...]) }
         return out
+    }
+
+    /// トークンを位置 from から順に読む（llama.cpp の新しい書き方：llama_batch_ext と llama_process）。
+    /// 最後のトークンだけ出力（次のトークンの予測）を取る。戻り値は llama_process と同じ（0 が成功）。
+    private static func process(_ ctx: OpaquePointer, _ tokens: ArraySlice<llama_token>, from start: Int32) -> Int32 {
+        guard !tokens.isEmpty, let batch = llama_batch_ext_init(ctx) else { return -1 }
+        defer { llama_batch_ext_free(batch) }
+        var pos = start
+        for (k, t) in tokens.enumerated() {
+            let idx = llama_batch_ext_add_token(batch, 0, t)
+            guard idx >= 0 else { return idx }
+            _ = llama_batch_ext_set_pos(batch, idx, &pos)
+            _ = llama_batch_ext_set_output_logits(batch, idx, k == tokens.count - 1)
+            pos += 1
+        }
+        return llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, batch)
     }
 
     private func applyTemplate(system: String, user: String) -> String {

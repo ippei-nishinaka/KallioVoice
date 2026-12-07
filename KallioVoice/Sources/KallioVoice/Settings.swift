@@ -41,6 +41,10 @@ struct Settings: Codable, Sendable {
     /// デバッグモード：音声入力の音声を recordings/ に、認識した本文・整えた文・LLM の答えを debug.log に残す（端末内だけ）。
     /// 不具合を調べるため。オフにすると残さない（app.log には今までどおり件数と時間だけ）。
     var debugMode = true
+    /// メール返信の名乗り（例：「KallioVoice の山田です。」）。返信文の冒頭の挨拶の直後に入れる。空なら入れない。
+    var emailIntro = ""
+    /// メール返信の署名。LLM に書かせず、返信文の最後にそのまま付ける。空なら付けない。チャット返信には付けない。
+    var emailSignature = ""
     /// 試験中：録音中に、続きがある文の清書を先に始める（既定はオン）。
     var refinePrefetch = true
 
@@ -66,6 +70,8 @@ struct Settings: Codable, Sendable {
         refineAlways = try c.decodeIfPresent(Bool.self, forKey: .refineAlways) ?? d.refineAlways
         llmIdleUnloadMinutes = try c.decodeIfPresent(Int.self, forKey: .llmIdleUnloadMinutes) ?? d.llmIdleUnloadMinutes
         debugMode = try c.decodeIfPresent(Bool.self, forKey: .debugMode) ?? d.debugMode
+        emailIntro = try c.decodeIfPresent(String.self, forKey: .emailIntro) ?? d.emailIntro
+        emailSignature = try c.decodeIfPresent(String.self, forKey: .emailSignature) ?? d.emailSignature
         refinePrefetch = try c.decodeIfPresent(Bool.self, forKey: .refinePrefetch) ?? d.refinePrefetch
     }
 

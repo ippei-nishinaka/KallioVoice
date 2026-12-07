@@ -299,6 +299,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             // 言い直しを含む文だけを清書する。録音中に始めた清書があればそれを使い、無い文はここで並列に始める。
             var blockedSecure = false
+            var signature: String?
             let refinerForTest = refiner
             // 言い直しは、まず決まりごとで直す（直せた文は LLM に回さない）。直せなかった文だけ LLM へ。
             var baseText = processedText
@@ -326,8 +327,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 let firstText = FirstTime()
                 let points = baseText
                 let chat = replyKind == .chat
+                let intro = settings.emailIntro
                 let task = Task { () -> (String?, LLMRefiner.Outcome) in
-                    await r.composeReply(source: source?.text, points: points, chat: chat, timeout: .seconds(10)) { partial in
+                    await r.composeReply(source: source?.text, points: points, chat: chat, intro: intro, timeout: .seconds(10)) { partial in
                         Task { @MainActor in
                             firstText.mark(ContinuousClock.now - t0)
                             self.hud.updateComposed(partial)
@@ -351,7 +353,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 let first = firstText.value.map { "\(Int($0 / .milliseconds(1)))ms" } ?? "-"
                 AppLog.write("\(replyKind.rawValue) 元の文 \(source.map { "\($0.text.count)文字（\($0.method)）" } ?? "なし") 要点 \(points.count)文字 返信 \(reply?.count ?? 0)文字 モデル \(await r.lastModel) 最初の文字 \(first) 生成 \(Int((ContinuousClock.now - t0) / .milliseconds(1)))ms \(outcome.rawValue)")
                 // 作れなかったとき（時間切れ・失敗）は、話した要点をそのまま貼る。
-                if let reply { baseText = reply }
+                if let reply {
+                    baseText = reply
+                    // メールの署名は LLM に書かせず、設定した文をそのまま最後に付ける（空白の整理の後で。署名の空白を残すため）。
+                    let sig = settings.emailSignature.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !chat, !sig.isEmpty, !reply.contains(sig) { signature = sig }
+                }
                 // 返信元の文を選んだまま貼ると、その文が返信文に置き換わって消える。選択を解除して、選んでいた文の先頭に
                 // カーソルを置き、メールは返信文の後ろに空行を入れて、返信元の文を残す。
                 if testFile == nil, let source, source.method != "テスト" {
@@ -386,8 +393,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let llm = outcomes.isEmpty ? "skipped" : outcomes.joined(separator: ",")
             // 区間をまたいだ「改行の後ろの空白」も消すため、つないだ文全体でも空白を整える。
             var text = PostProcessor.normalizeSpaces(parts.joined())
-            // 返信元のメールの前に入れる空行は、空白の整理で消さない。
-            if mode == .email, parts.joined().hasSuffix("\n\n"), !text.hasSuffix("\n\n") { text += "\n\n" }
+            // 返信文 →（空行）→ 署名 →（空行）→ 選んでいた返信元の文、の順にする。
+            let needsGap = mode == .email && parts.joined().hasSuffix("\n\n")
+            if needsGap || signature != nil { while text.hasSuffix("\n") { text.removeLast() } }
+            if let signature { text += "\n\n" + signature }
+            if needsGap { text += "\n\n" }
             if !text.isEmpty {
                 if testFile == nil, PasteHelper.focusIsSecure() {
                     // パスワード欄には貼らない（比べたアプリに倣う）。文はクリップボードに入れておく。

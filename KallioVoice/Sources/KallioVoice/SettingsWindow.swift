@@ -82,6 +82,21 @@ private struct SettingsView: View {
                     Text("「変更…」を押してから、使いたいキーを押します。右Command のような修飾キー1つだけ（他のキーを挟まずに押して離す）、Shift を押しながら右Command のような修飾キーの組み合わせ、Option＋Space のような組み合わせを使えます。Esc でやめます。メール・チャット返信は、選んでいる文（メールやチャットのやり取り）と話した要点から返信文を作ります。")
                         .font(.caption).foregroundStyle(.secondary)
                 }
+                Section {
+                    TextField("名乗り", text: $settings.emailIntro, prompt: Text("例：株式会社〇〇の山田です。"))
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("署名")
+                        TextEditor(text: $settings.emailSignature)
+                            .font(.body)
+                            .frame(minHeight: 90)
+                            .overlay(RoundedRectangle(cornerRadius: 4).stroke(.quaternary))
+                    }
+                } header: {
+                    Text("メール返信")
+                } footer: {
+                    Text("名乗りは、返信文の冒頭の挨拶（お世話になっております。）の直後に入ります。署名は、返信文の最後にそのまま付けます（LLM には書かせません）。チャット返信には付けません。空にすると入れません。")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 Section("一般") {
                     Toggle("Mac にログインしたときに自動で起動する", isOn: $settings.launchAtLogin)
                 }
