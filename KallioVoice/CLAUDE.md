@@ -80,7 +80,7 @@ system:
 ```
 KallioVoice/                ← 2026-12-05 に旧名 LocalVoice から改名
 ├── CLAUDE.md
-├── README.md               # 権限の設定方法、起動方法、BetterTouchTool との連携方法（未作成）
+├── README.md               # 使い方・ビルド・許可・ファイル・開発（2026-12-07 作成）
 ├── Package.swift
 ├── scripts/build-app.sh    # ビルドして build/KallioVoice.app にまとめ、署名する
 ├── scripts/test-phonetic.sh  # PhoneticMatcher と ReadingMatcher の単体テスト
@@ -114,7 +114,7 @@ Tools/WhisperBench/             # Whisper（WhisperKit）と比べるための�
 メニューバーのアイコンは声の波形（待機中 `waveform`、聞き取り中は赤い丸に白い波形の `waveform.circle.fill`〔色をそのまま描く。contentTintColor で赤くすると暗いメニューバーで黒くつぶれた〕、確定中 `waveform.circle`）。macOS のマイクの表示と同じ `mic` だと見分けがつかなかったため（2026-12-03）。
 設定ファイルは `~/Library/Application Support/KallioVoice/` に置き、メニューバーから開ける。
 - `settings.json`：ホットキー、トグル/ホールド、`inputDevice`、`restoreClipboard`、`refineCorrections`（言い直しの清書のオン・オフ、既定はオン）、`llmTimeoutMs`、`correctionWords`、`screenTerms`（画面の言葉に表記をそろえる：カタカナを英字語に、読みが同じ語を画面の日本語の言葉に。既定はオン）、`screenTermsScope`（`all`：全ディスプレイの見えている窓〔既定〕、`front`：前面アプリだけ）、`screenOCR`（画面の OCR で補う。既定はオン、画面収録の許可が無ければ使わない）、`recognizer`（認識の方式。`hybrid`〔既定〕、`speech`、`speechFast`、`dictation`。開発用で設定画面には出さない）
-- 設定画面（メニューの「設定…」、HUD の ⚙、`kalliovoice://settings`）：ショートカット（「変更…」を押してキーを押すと記録する。修飾キー1つだけを押して離すか、修飾キー＋キー。修飾キーなしはファンクションキーだけ。記録している間は今のホットキーを外す。メール返信モードのキーは設定画面に出さず、変えない〔M4 のときに決める〕）、一般（ログイン時に起動）、マイク、言い直しの清書、画面の言葉に表記をそろえる、辞書（よみがな・言葉）を見て直せる。「保存」で settings.json と dictionary.json（words だけ。以前の形式の replace は残す）に書き、読み直す。
+- 設定画面（メニューの「設定…」、HUD の ⚙、`kalliovoice://settings`）：ショートカット（「変更…」を押してキーを押すと記録する。修飾キー1つだけを押して離すか、修飾キー＋キー。修飾キーなしはファンクションキーだけ。記録している間は今のホットキーを外す。メール・チャット返信のキーも設定画面で変えられる〔2026-12-07〕。修飾キー同士の組み合わせ〔Shift＋右Command〕も記録できる。2つが同じなら保存できない）、一般（ログイン時に起動）、マイク、言い直しの清書、画面の言葉に表記をそろえる、辞書（よみがな・言葉）を見て直せる。「保存」で settings.json と dictionary.json（words だけ。以前の形式の replace は残す）に書き、読み直す。
 - `llmModel`（清書に使うモデル。空なら Apple、ファイル名なら Models フォルダの .gguf。設定画面の「モデル」で選ぶ。2026-12-05）
 - `launchAtLogin`（Mac にログインしたときに自動で起動する。既定はオン。`SMAppService.mainApp` でログイン項目に登録する。設定画面の「一般」で切り替える。2026-12-05）
 - `dictionary.json`, `fillers.json`, `candidates.json`（辞書の候補）
@@ -284,3 +284,11 @@ Tools/WhisperBench/             # Whisper（WhisperKit）と比べるための�
   - 気づいた点（前からある動き）：「まあ、いいや。えっと、それはちょっと違うと思います。」は言い直しではないが、「いいや」「違う」を含むので LLM に回り、LLM が「まあ、いいや、えっと、」を消した（RefineGuard は言い直しの語の前15文字の変更を許すため通る）。
 - **言い直しではない文を LLM に回さない（2026-12-07、ユーザーの指示）**：「まあ、いいや。えっと、それはちょっと違うと思います。」が「いいや」「違う」を含むだけで LLM に回り、LLM が「まあ、いいや、えっと、」を消していた。`RuleCorrector.looksLikeCorrection`：言い直しの語の前（句読点・つなぎ言葉を飛ばして）に語の文字か敬称の終わり、後ろに語の文字（漢字・カタカナ・数字・英字）があるときだけ「言い直しの形」とみなし、`CorrectionDetector.needsRefine` はこれを満たす文だけ LLM に回す。単体テストに判定15件（回す6・回さない9）。結果：その文は LLM を通らず「いいや、それはちょっと違うと思います。」になる（「まあ、」「えっと、」はつなぎ言葉として消える）。
   - あわせて直した：句点の付かなかった文末の言葉（かな・です・ます・ください…）の直後も文の頭とみなし、前の文の語を言い直せるようにした（「…自然にできるのかな運じゃなくて分。」→「…分の不自然なところとかを自然にできるのかな。」。前の文に句点が無ければ、言い直しの文と一緒に消える句点を付け直す）。「文」が「分」と認識されるのは聞き取りの誤り。
+- **2026-12-07 のまとめ（ユーザーの指示）**：
+  - **git**：ユーザーが「使う」と決めた。リポジトリは `~/Desktop/claude/261205_KallioVoice`（HANDOFF.md と KallioVoice/ を含む）、ブランチ main。`.gitignore` でビルドの成果物を除く。
+  - **使っていないモデルを削除**：GPT-OSS Swallow 20B・Gemma 3 4B・Whisper（約16GB）と WhisperBench のビルド成果物。残すのは Gemma 4 26B A4B だけ。
+  - **メール返信で返信元の文が消えていた**：選んだまま Cmd+V すると選択が返信文に置き換わる。貼る前に選択を解除してカーソルを選んでいた文の先頭に置き（アクセシビリティで選択範囲を長さ0にし、効かなければ ← キー。`PasteHelper.collapseSelectionToStart`）、メールは返信文の後ろに空行を入れる。実機での確認はユーザー待ち。
+  - **チャット返信**：録音を始めたアプリが Teams・Slack・LINE・Discord・メッセージ・Chatwork・Google Chat なら「チャット返信」（`SelectionReader.ReplyKind`）。`LLMRefiner.chatPrompt`：選んだやり取り（複数人の発言）と要点から、要点に相手があればその人のその発言への返信、無ければ要点と最も関係する発言への返信にする。流れを踏まえ、チャットらしく短く、宛名・挨拶・結びなし、丁寧さはやり取りに合わせる、事実を作らない。やり取りは末尾 2500 文字を渡す。テスト：`kind=chat`。架空の Teams のやり取り（3人）で「佐藤さんに。価格表の更新ありがとうございます。…」→「佐藤さん、価格表の更新ありがとうございます。更新したらチャットで教えてください。」（Gemma 4、最初の文字 0.63秒、完成 0.98秒）。
+  - **高度な設定**：`debugMode`（既定オン）：音声入力の音声を recordings/ に、本文（raw・pre・out・LLM の答え・改行を見つける認識の結果）を debug.log に残す（端末内だけ。app.log には今までどおり本文を書かない）。「ログと録音を消す…」（確認あり）は app.log・debug.log・latency.jsonl・test.log と recordings/ の録音を消す（正解の .truth.tsv が付いた録音は残す。`LogFiles.clear`）。メニューに「● デバッグモード：音声と詳細なログを残しています」。
+  - **CPU の負荷**（本人の90秒の録音をテストで流し、`top` で1秒ごと。音声認識はアプリとは別の localspeechrecognition プロセスで動く。測定中 Steam が CPU を約100%使っていた）：待機中 0%、hybrid（3つの認識）録音中 平均 17.3%（アプリ 2.7%＋認識 14.6%）最大 64%、認識1つ（speech）平均 3.1% 最大 25%（コア1つ分を100%とした値。コアは10個）。GPU・Neural Engine の使用は powermetrics（管理者権限）が要るので測っていない。
+  - **Xcode**：App Store のページを開いた（入手はユーザー）。入れた後は `sudo xcode-select -s /Applications/Xcode.app` と `sudo xcodebuild -license accept` が要る。build-app.sh は xcode-select が Command Line Tools のときだけ 26 系の SDK を選ぶので、Xcode に切り替えれば Xcode の SDK でビルドする。

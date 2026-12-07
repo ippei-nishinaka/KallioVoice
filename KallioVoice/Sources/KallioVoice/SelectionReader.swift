@@ -8,6 +8,16 @@ import Carbon.HIToolbox
 enum SelectionReader {
     struct Result { var text: String; var method: String }
 
+    /// 返信の種類。チャットのアプリ（Teams・Slack・LINE など）ならチャット、それ以外はメール。
+    enum ReplyKind: String { case email = "メール返信", chat = "チャット返信" }
+    static let chatApps: Set<String> = [
+        "com.microsoft.teams2", "com.microsoft.teams", "com.tinyspeck.slackmacgap", "jp.naver.line.mac",
+        "com.hnc.Discord", "com.apple.MobileSMS", "com.facebook.archon", "jp.co.chatwork.chatwork", "com.google.Chat",
+    ]
+    static func replyKind(bundleID: String?) -> ReplyKind {
+        bundleID.map { chatApps.contains($0) } == true ? .chat : .email
+    }
+
     static func selectedText() async -> Result? {
         if PasteHelper.focusIsSecure() { return nil }
         if let t = axSelectedText(), !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

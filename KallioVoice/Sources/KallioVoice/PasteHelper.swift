@@ -48,6 +48,37 @@ final class PasteHelper {
         return false
     }
 
+    /// 選択範囲を解除して、カーソルを選んでいた文の先頭に置く（メール返信で、選んだ返信元の文を消さないため）。
+    /// アクセシビリティで選択範囲を長さ0にし、効かないアプリでは ← キーを送る。選択が無ければ何もしない。
+    static func collapseSelectionToStart() {
+        var ref: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(AXUIElementCreateSystemWide(), kAXFocusedUIElementAttribute as CFString, &ref) == .success,
+              let el = ref, CFGetTypeID(el) == AXUIElementGetTypeID() else { sendKey(CGKeyCode(kVK_LeftArrow)); return }
+        let e = el as! AXUIElement
+        var v: CFTypeRef?
+        var range = CFRange()
+        if AXUIElementCopyAttributeValue(e, kAXSelectedTextRangeAttribute as CFString, &v) == .success, let v,
+           CFGetTypeID(v) == AXValueGetTypeID(), AXValueGetValue(v as! AXValue, .cfRange, &range) {
+            guard range.length > 0 else { return }
+            var start = CFRange(location: range.location, length: 0)
+            if let nv = AXValueCreate(.cfRange, &start),
+               AXUIElementSetAttributeValue(e, kAXSelectedTextRangeAttribute as CFString, nv) == .success {
+                // 本当に解除されたか確かめる（受け付けたふりをするアプリがある）。
+                var check: CFTypeRef?
+                var after = CFRange()
+                if AXUIElementCopyAttributeValue(e, kAXSelectedTextRangeAttribute as CFString, &check) == .success, let check,
+                   AXValueGetValue(check as! AXValue, .cfRange, &after), after.length == 0 { return }
+            }
+        }
+        sendKey(CGKeyCode(kVK_LeftArrow))
+    }
+
+    private static func sendKey(_ key: CGKeyCode) {
+        let src = CGEventSource(stateID: .combinedSessionState)
+        CGEvent(keyboardEventSource: src, virtualKey: key, keyDown: true)?.post(tap: .cghidEventTap)
+        CGEvent(keyboardEventSource: src, virtualKey: key, keyDown: false)?.post(tap: .cghidEventTap)
+    }
+
     /// 貼らずにクリップボードに入れるだけ（パスワード欄のとき）。元のクリップボードには戻さない。
     func copyOnly(_ text: String) {
         let pb = NSPasteboard.general

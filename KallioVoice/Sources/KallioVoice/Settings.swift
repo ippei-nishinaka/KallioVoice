@@ -38,6 +38,9 @@ struct Settings: Codable, Sendable {
     var refineAlways = false
     /// .gguf のモデルを、この分数だけ使わなければ外してメモリを返す（0 なら外さない）。外している間は Apple のモデルで清書する。
     var llmIdleUnloadMinutes = 10
+    /// デバッグモード：音声入力の音声を recordings/ に、認識した本文・整えた文・LLM の答えを debug.log に残す（端末内だけ）。
+    /// 不具合を調べるため。オフにすると残さない（app.log には今までどおり件数と時間だけ）。
+    var debugMode = true
     /// 試験中：録音中に、続きがある文の清書を先に始める（既定はオン）。
     var refinePrefetch = true
 
@@ -62,6 +65,7 @@ struct Settings: Codable, Sendable {
         llmModel = try c.decodeIfPresent(String.self, forKey: .llmModel) ?? d.llmModel
         refineAlways = try c.decodeIfPresent(Bool.self, forKey: .refineAlways) ?? d.refineAlways
         llmIdleUnloadMinutes = try c.decodeIfPresent(Int.self, forKey: .llmIdleUnloadMinutes) ?? d.llmIdleUnloadMinutes
+        debugMode = try c.decodeIfPresent(Bool.self, forKey: .debugMode) ?? d.debugMode
         refinePrefetch = try c.decodeIfPresent(Bool.self, forKey: .refinePrefetch) ?? d.refinePrefetch
     }
 
@@ -115,5 +119,30 @@ enum AppLog {
         } else {
             try? text.write(to: url, atomically: true, encoding: .utf8)
         }
+    }
+}
+
+/// ログと、デバッグモードで残した録音の片付け（設定画面の「ログと録音を消す」）。
+enum LogFiles {
+    static let names = ["app.log", "debug.log", "latency.jsonl", "test.log"]
+    static var recordingsDirectory: URL { Settings.directory.appendingPathComponent("recordings", isDirectory: true) }
+
+    /// ログ4つと、recordings/ の録音を消す。正解の文（.truth.tsv）が付いた録音（テスト用の本人の録音）は残す。
+    /// 消したファイルの数を返す。
+    static func clear() -> Int {
+        let fm = FileManager.default
+        var n = 0
+        for name in names {
+            let url = Settings.directory.appendingPathComponent(name)
+            if fm.fileExists(atPath: url.path), (try? fm.removeItem(at: url)) != nil { n += 1 }
+        }
+        let dir = recordingsDirectory
+        let files = (try? fm.contentsOfDirectory(atPath: dir.path)) ?? []
+        for f in files where f.hasPrefix("rec-") && f.hasSuffix(".caf") {
+            let truth = (f as NSString).deletingPathExtension + ".truth.tsv"
+            if files.contains(truth) { continue }
+            if (try? fm.removeItem(at: dir.appendingPathComponent(f))) != nil { n += 1 }
+        }
+        return n
     }
 }

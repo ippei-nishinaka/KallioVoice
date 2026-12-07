@@ -34,7 +34,7 @@ extension AppDelegate {
                      action: nil, keyEquivalent: "")
         menu.addItem(withTitle: "直近: \(latency.lastSummary)", action: nil, keyEquivalent: "")
         if recordDir != nil {
-            menu.addItem(withTitle: "● 録音を音声ファイルに残しています（テスト用）", action: nil, keyEquivalent: "")
+            menu.addItem(withTitle: "● デバッグモード：音声と詳細なログを残しています", action: nil, keyEquivalent: "")
         }
         menu.addItem(inputDeviceMenuItem())
         if mic != .granted { menu.addItem(item("マイクを許可する…", #selector(openMic))) }
@@ -179,6 +179,7 @@ extension AppDelegate {
         engine.setHints(processor.hints)
         configureLLM()
         applyLaunchAtLogin()
+        applyDebugMode()
         AppLog.write("設定を再読み込み activation=\(settings.activation.rawValue)")
         rebuildMenu()
     }

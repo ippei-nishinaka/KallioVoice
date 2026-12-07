@@ -53,6 +53,8 @@ private struct SettingsView: View {
     let onCancel: () -> Void
 
     struct Row: Identifiable { let id = UUID(); var reading: String; var word: String }
+    @State private var confirmClear = false
+    @State private var clearedMessage: String?
 
     init(settings: Settings, dictionary: PostProcessor.Dictionary, devices: [String], models: [String], onRecording: @escaping (Bool) -> Void,
          onSave: @escaping (Settings, PostProcessor.Dictionary) -> Void, onCancel: @escaping () -> Void) {
@@ -69,11 +71,15 @@ private struct SettingsView: View {
         VStack(spacing: 0) {
             Form {
                 Section {
-                    ShortcutRecorder(spec: $settings.normalHotKey, onRecording: onRecording)
+                    ShortcutRecorder(title: "音声入力の開始・停止", spec: $settings.normalHotKey, onRecording: onRecording)
+                    ShortcutRecorder(title: "メール・チャット返信", spec: $settings.emailHotKey, onRecording: onRecording)
+                    if sameShortcut {
+                        Text("2つのショートカットが同じです。別のキーにしてください。").font(.caption).foregroundStyle(.red)
+                    }
                 } header: {
                     Text("ショートカット")
                 } footer: {
-                    Text("「変更…」を押してから、使いたいキーを押します。右Command のような修飾キー1つだけ（他のキーを挟まずに押して離す）か、Option＋Space のような組み合わせを使えます。Esc でやめます。")
+                    Text("「変更…」を押してから、使いたいキーを押します。右Command のような修飾キー1つだけ（他のキーを挟まずに押して離す）、Shift を押しながら右Command のような修飾キーの組み合わせ、Option＋Space のような組み合わせを使えます。Esc でやめます。メール・チャット返信は、選んでいる文（メールやチャットのやり取り）と話した要点から返信文を作ります。")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Section("一般") {
@@ -130,17 +136,44 @@ private struct SettingsView: View {
                     Text("よみがなで聞き取れた語を、言葉に置き換えます。読みが少し崩れていても、近ければ直します。音声入力のあとに手で直した語も、登録するとここに入ります。")
                         .font(.caption).foregroundStyle(.secondary)
                 }
+                Section {
+                    Toggle("デバッグモード（音声と詳細なログを残す）", isOn: $settings.debugMode)
+                    HStack {
+                        Button("ログと録音を消す…") { confirmClear = true }
+                        Button("フォルダを開く") { NSWorkspace.shared.open(Settings.directory) }
+                        if let clearedMessage { Text(clearedMessage).font(.caption).foregroundStyle(.secondary) }
+                    }
+                } header: {
+                    Text("高度な設定")
+                } footer: {
+                    Text("デバッグモードがオンのあいだ、音声入力の音声（recordings フォルダ）と、認識した文・整えた文・LLM の答え（debug.log）を、この Mac の中だけに残します。不具合を調べるためのもので、外には送りません。「ログと録音を消す」は app.log・debug.log・latency.jsonl・test.log と録音を消します（テスト用の正解付きの録音は残します）。")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
             .formStyle(.grouped)
+            .confirmationDialog("ログと録音を消しますか？", isPresented: $confirmClear) {
+                Button("消す", role: .destructive) {
+                    let n = LogFiles.clear()
+                    AppLog.write("ログと録音を消した（\(n)ファイル）")
+                    clearedMessage = "\(n)個のファイルを消しました"
+                }
+            } message: {
+                Text("app.log・debug.log・latency.jsonl・test.log と、デバッグモードで残した録音を消します。元には戻せません。")
+            }
             Divider()
             HStack {
                 Spacer()
                 Button("キャンセル", action: onCancel).keyboardShortcut(.cancelAction)
-                Button("保存") { onSave(settings, dictionary) }.keyboardShortcut(.defaultAction)
+                Button("保存") { onSave(settings, dictionary) }.keyboardShortcut(.defaultAction).disabled(sameShortcut)
             }
             .padding(12)
         }
         .frame(minWidth: 520, minHeight: 560)
+    }
+
+    private var sameShortcut: Bool {
+        settings.normalHotKey.key.lowercased() == settings.emailHotKey.key.lowercased()
+            && Set(settings.normalHotKey.modifiers.map { $0.lowercased() }) == Set(settings.emailHotKey.modifiers.map { $0.lowercased() })
     }
 
     private var dictionary: PostProcessor.Dictionary {
@@ -158,15 +191,18 @@ private struct SettingsView: View {
 
 /// ショートカットを記録する欄。押されたキーを HotKeySpec にする（修飾キー単体、または修飾キー＋キー）。
 private struct ShortcutRecorder: View {
+    let title: String
     @Binding var spec: HotKeySpec
     let onRecording: (Bool) -> Void
     @State private var recording = false
     @State private var monitor: Any?
-    /// 修飾キー単体の候補（押してから、他のキーを挟まずに離したら確定）。
+    /// 修飾キーだけの候補（押してから、他のキーを挟まずに離したら確定）。最後に押した修飾キーがキー、先に押していたものが修飾キー
+    /// （Shift を押したまま右Command → 「Shift＋右Command」）。
     @State private var pendingModifier: String?
+    @State private var pendingOthers: [String] = []
 
     var body: some View {
-        LabeledContent("音声入力の開始・停止") {
+        LabeledContent(title) {
             HStack {
                 Text(recording ? "キーを押してください…" : Self.name(spec))
                     .foregroundStyle(recording ? .secondary : .primary)
@@ -212,9 +248,12 @@ private struct ShortcutRecorder: View {
         let name = HotKeyManager.modifierKeyTable.first(where: { $0.value.0 == e.keyCode && !$0.key.hasSuffix("cmd") })?.key
         let flags = e.modifierFlags.intersection([.command, .option, .control, .shift])
         if let name, let (_, mask) = HotKeyManager.modifierKeyTable[name], e.modifierFlags.rawValue & mask != 0 {
-            pendingModifier = Self.modifierNames(flags).count == 1 ? name : nil
+            let own = name.contains("command") ? "command" : name.contains("option") ? "option" : name.contains("shift") ? "shift" : "control"
+            let others = Self.modifierNames(flags).filter { $0 != own }
+            pendingModifier = others.count <= 2 ? name : nil
+            pendingOthers = others
         } else if flags.isEmpty, let p = pendingModifier {
-            spec = HotKeySpec(key: p, modifiers: [])
+            spec = HotKeySpec(key: p, modifiers: pendingOthers)
             stop()
         } else {
             pendingModifier = nil

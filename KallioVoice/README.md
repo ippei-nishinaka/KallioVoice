@@ -1,0 +1,110 @@
+# KallioVoice
+
+Mac のどのアプリでも、ショートカットを押して話すと、整えた日本語を今の入力欄に貼り付ける音声入力アプリです。
+音声認識も文章の整形も **すべて Mac の中** で動き、音声も文字も外部に送りません（メニューバー常駐）。
+
+- 話している間から、画面下の HUD に文字が出る。止めてから貼り付けまで約0.1秒（言い直しを LLM で直すときは約0.3〜1秒）
+- 「えーと」などのつなぎ言葉を消す。「3時、いや4時」「渋谷じゃなくて恵比寿」のような言い直しは、後の言い方だけを残す
+- 「改行」「まる」「てん」で、改行・。・、が入る
+- 画面に出ている英字語や固有名詞（app.log、ServiceNow、西中地所 など）に表記をそろえる
+- メール・チャットで、選んだ文と話した要点から返信文を作る
+
+仕様と開発メモの正本は [CLAUDE.md](CLAUDE.md)。
+
+## 必要なもの
+
+- Apple Silicon の Mac、macOS 26 以降（SpeechAnalyzer と Foundation Models を使う）
+- Xcode（Swift 6）。Command Line Tools だけでもビルドできる（下の「ビルド」）
+- Apple Intelligence をオン（Apple のモデルで清書するとき）
+- 清書とメール返信に .gguf のモデルを使う場合は、メモリ 24GB 程度と空き容量（Gemma 4 26B A4B で 14.6GB）
+
+## ビルドと起動
+
+```bash
+./scripts/build-app.sh
+open build/KallioVoice.app
+```
+
+- `build/KallioVoice.app` にまとめて署名する。署名は最初に見つかったコード署名 ID を使う（`SIGN_IDENTITY="名前" ./scripts/build-app.sh` で指定）。ad-hoc 署名だと、ビルドのたびにマイク・アクセシビリティの許可が外れることがあるので、キーチェーンアクセスの「証明書アシスタント」で自己署名のコード署名証明書を作っておくとよい。
+- Xcode が無く Command Line Tools だけの場合、build-app.sh は入っている macOS 26 系の SDK を自動で使う（Command Line Tools 27 の macOS 27 SDK では SwiftUI のマクロのプラグインが無くビルドできないため）。
+- 同梱の llama.cpp（.gguf 用）を読み込むため、entitlements でライブラリの検証を外している（自己署名の ID には Team ID が無いため）。
+
+## 許可（システム設定 › プライバシーとセキュリティ）
+
+| 許可 | 用途 | 無いと |
+|---|---|---|
+| マイク | 録音 | 使えない |
+| アクセシビリティ | ホットキー、貼り付け、画面の文字を読む、選んだ文を読む | 貼り付けられない |
+| 画面収録 | 画面の OCR（アクセシビリティで読めない文字を補う） | OCR だけ使わない |
+| 入力監視 | Caps Lock を Command に割り当てているとき、右Command と見分ける | Caps Lock でも始まる |
+
+ビルドし直して許可が外れたように見えるときは `tccutil reset Accessibility local.kallio.KallioVoice` のあと許可し直す。
+
+## 使い方
+
+| 操作 | キー |
+|---|---|
+| 音声入力の開始・停止 | 右Command をタップ（トグル） |
+| メール・チャット返信 | Shift を押しながら右Command |
+| 録音を終えて貼り付け | Enter（もう一度ショートカットでも可） |
+| キャンセル | Esc |
+
+ショートカットは メニューバーの KallioVoice ›「設定…」で変えられる。押している間だけ録音する方式（ホールド）にもできる（settings.json の `activation`）。
+
+### 言い直し
+
+「A、いや、B」「AじゃなくてB」「A違う。B」「A間違えたB」「A、訂正、B」（間につなぎ言葉が入ってもよい）は、決まりごとで B に直す。前の文に出た語を後から言い直すこともできる（「…東ホールで決まりました。東じゃなくて西ホールです。」→「…西ホールで決まりました。」）。決まりごとで直せない言い直しだけ、端末内の LLM で清書する。
+
+### メール・チャット返信
+
+1. 返信元のメール本文（またはチャットのやり取り）を選ぶ（選ばなくてもよい）
+2. 返信を書く場所にカーソルを置き、Shift＋右Command で要点を話す（例：「山本さん宛て。11日の10時でお願いします。資料は前日までに送ります。」）
+3. 止めると、返信文を作りながら HUD に流し、できたら貼り付ける。選んでいた文は消さず、その前に入れる
+
+録音を始めたアプリが Teams・Slack・LINE などのときはチャット返信（短く、宛名や挨拶なし。要点に「〇〇さんに」とあれば、その人の発言への返信）、それ以外はメール返信になる。
+
+### 設定画面（メニュー ›「設定…」）
+
+- **ショートカット**：音声入力と、メール・チャット返信
+- **一般**：ログイン時に自動で起動する
+- **マイク**
+- **モデル**：清書と返信に使う LLM。既定は Apple のモデル。`~/Library/Application Support/KallioVoice/Models/` に .gguf を置くと選べる（中国系のモデルは使えない設定）。.gguf は言い直しの語が聞こえたときに読み込み、10分使わなければ外してメモリを返す
+- **仕上げ**：言い直しの清書、画面の言葉に表記をそろえる
+- **辞書**：よみがな → 言葉
+- **高度な設定**：デバッグモード（音声と、認識した文・整えた文を debug.log に残す。端末内だけ）、ログと録音を消す
+
+## ファイル
+
+`~/Library/Application Support/KallioVoice/`
+
+| ファイル | 中身 |
+|---|---|
+| settings.json | 設定 |
+| dictionary.json、fillers.json | 辞書、つなぎ言葉 |
+| candidates.json | 手で直した語から作った辞書の候補 |
+| app.log | 動作のログ（時間と件数だけ。話した内容は書かない） |
+| latency.jsonl | 遅延の計測 |
+| debug.log、recordings/ | デバッグモードのときだけ。本文と音声を含む |
+| Models/ | .gguf のモデル |
+
+## 開発
+
+```bash
+./scripts/test-phonetic.sh   # 照合・言い直し・改行・安全策の単体テスト
+open -g "kalliovoice://testfile?path=/abs/TestAudio/k11.aiff&screen=/abs/TestAudio/screen.txt"   # 音声ファイルを流して試す
+open -g "kalliovoice://testfile?mode=email&path=/abs/要点.aiff&reply=/abs/メール.txt"          # 返信を試す（kind=chat でチャット）
+```
+
+テスト音声の結果は test.log（本文を含む）、遅延は latency.jsonl。テスト音声は `say -v Kyoko -o file.aiff "…"` で作る（スピーカーから音を出さない）。
+
+URL スキーム：`kalliovoice://toggle | start | stop | cancel`（`?mode=email`）は BetterTouchTool などから呼べる。開発用に `setasr`、`recordtests`、`screenprobe`、`settings`、`requestscreen` がある（CLAUDE.md）。
+
+## 構成
+
+```
+マイク → AVAudioEngine → SpeechAnalyzer（速い認識・正確な認識・改行を見つける認識）
+      → 辞書・つなぎ言葉 → 画面の言葉に表記をそろえる → 改行 → 言い直し（決まりごと → 必要なら LLM）
+      → クリップボード＋Cmd+V
+```
+
+詳しくは CLAUDE.md の「構成要素」と「開発メモ」。

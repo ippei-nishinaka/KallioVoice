@@ -36,6 +36,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var composeCancelled = false
     /// 返信文を作っている（または、そのためにモデルの読み込みを待っている）間 true。Esc でやめられる。
     var composing = false
+    /// メール返信モードの種類（録音を始めたアプリで決める）。
+    var replyKind: SelectionReader.ReplyKind = .email
+    /// デバッグモードで残した直前の録音のファイル名（debug.log 用）。
+    var lastRecordingName: String?
+
+    /// デバッグモードなら、音声入力の音声を recordings/ に残す。
+    func applyDebugMode() {
+        if settings.debugMode {
+            try? FileManager.default.createDirectory(at: LogFiles.recordingsDirectory, withIntermediateDirectories: true)
+            recordDir = LogFiles.recordingsDirectory
+        } else {
+            recordDir = nil
+        }
+    }
     /// 録音中に確定した区間を、整形済みで順に貯める。
     var processed: [String] = []
     var processedText: String { processed.joined() }
@@ -94,6 +108,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         watchEscapeInMenus()
         configureLLM()
         applyLaunchAtLogin()
+        applyDebugMode()
         AppLog.write("起動 activation=\(settings.activation.rawValue) normal=\(settings.normalHotKey) email=\(settings.emailHotKey)")
 
         Task {
@@ -152,7 +167,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: - 録音
 
-    func start(_ mode: Mode, testFile: URL? = nil, testScreen: URL? = nil, testReply: String? = nil) {
+    func start(_ mode: Mode, testFile: URL? = nil, testScreen: URL? = nil, testReply: String? = nil,
+               testKind: SelectionReader.ReplyKind? = nil) {
         guard state == .idle else { return }
         guard testFile != nil || permissions.microphone == .granted else {
             AppLog.write("マイクが未許可のため開始しない")
@@ -164,6 +180,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // メール返信モード：選んでいる文（返信元のメール）を読み、返信文を作るモデル（.gguf）を読み込み始める。
         emailSourceTask = nil
         if mode == .email {
+            // 録音を始めたアプリがチャット（Teams・Slack など）ならチャット返信、それ以外はメール返信。
+            replyKind = testKind ?? SelectionReader.replyKind(bundleID: NSWorkspace.shared.frontmostApplication?.bundleIdentifier)
             requestGguf()
             if let testReply {
                 emailSourceTask = Task { SelectionReader.Result(text: testReply, method: "テスト") }
@@ -180,7 +198,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         cancelRefining()
         latency.begin()
         startScreenTerms(testScreen: testScreen)
-        hud.show(label: mode == .email ? "メール返信" : "",
+        hud.show(label: mode == .email ? replyKind.rawValue : "",
                  mic: testFile != nil ? "" : (AudioDevices.resolve(settings.inputDevice)?.name ?? "なし"),
                  devices: AudioDevices.inputDevices().map(\.name))
         if testFile == nil { playSound(start: true) }
@@ -221,6 +239,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                         let f = DateFormatter(); f.dateFormat = "yyyyMMdd-HHmmss"
                         recordTo = dir.appendingPathComponent("rec-\(f.string(from: Date())).caf")
                     }
+                    lastRecordingName = recordTo?.lastPathComponent
                     try audio.start(into: sink, device: settings.inputDevice, recordTo: recordTo)
                     currentSink = sink
                 }
@@ -305,8 +324,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 let t0 = ContinuousClock.now
                 let firstText = FirstTime()
                 let points = baseText
+                let chat = replyKind == .chat
                 let task = Task { () -> (String?, LLMRefiner.Outcome) in
-                    await r.composeReply(source: source?.text, points: points, timeout: .seconds(10)) { partial in
+                    await r.composeReply(source: source?.text, points: points, chat: chat, timeout: .seconds(10)) { partial in
                         Task { @MainActor in
                             firstText.mark(ContinuousClock.now - t0)
                             self.hud.updateComposed(partial)
@@ -328,9 +348,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     return
                 }
                 let first = firstText.value.map { "\(Int($0 / .milliseconds(1)))ms" } ?? "-"
-                AppLog.write("メール返信 元のメール \(source.map { "\($0.text.count)文字（\($0.method)）" } ?? "なし") 要点 \(points.count)文字 返信 \(reply?.count ?? 0)文字 モデル \(await r.lastModel) 最初の文字 \(first) 生成 \(Int((ContinuousClock.now - t0) / .milliseconds(1)))ms \(outcome.rawValue)")
+                AppLog.write("\(replyKind.rawValue) 元の文 \(source.map { "\($0.text.count)文字（\($0.method)）" } ?? "なし") 要点 \(points.count)文字 返信 \(reply?.count ?? 0)文字 モデル \(await r.lastModel) 最初の文字 \(first) 生成 \(Int((ContinuousClock.now - t0) / .milliseconds(1)))ms \(outcome.rawValue)")
                 // 作れなかったとき（時間切れ・失敗）は、話した要点をそのまま貼る。
                 if let reply { baseText = reply }
+                // 返信元の文を選んだまま貼ると、その文が返信文に置き換わって消える。選択を解除して、選んでいた文の先頭に
+                // カーソルを置き、メールは返信文の後ろに空行を入れて、返信元の文を残す。
+                if testFile == nil, let source, source.method != "テスト" {
+                    PasteHelper.collapseSelectionToStart()
+                    try? await Task.sleep(for: .milliseconds(50))
+                    if !chat { baseText += "\n\n" }
+                }
                 emailOutcome = "email-\(outcome.rawValue)"
             }
             let units = mode == .normal && refiner != nil ? detector.units(baseText) : []
@@ -357,7 +384,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if !outcomes.isEmpty { latency.mark(.llm) }
             let llm = outcomes.isEmpty ? "skipped" : outcomes.joined(separator: ",")
             // 区間をまたいだ「改行の後ろの空白」も消すため、つないだ文全体でも空白を整える。
-            let text = PostProcessor.normalizeSpaces(parts.joined())
+            var text = PostProcessor.normalizeSpaces(parts.joined())
+            // 返信元のメールの前に入れる空行は、空白の整理で消さない。
+            if mode == .email, parts.joined().hasSuffix("\n\n"), !text.hasSuffix("\n\n") { text += "\n\n" }
             if !text.isEmpty {
                 if testFile == nil, PasteHelper.focusIsSecure() {
                     // パスワード欄には貼らない（比べたアプリに倣う）。文はクリップボードに入れておく。
@@ -381,6 +410,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 for u in units { llmRaw += await refinerForTest?.rawOutput(for: u.text) ?? u.text }
                 AppLog.append("\(f.lastPathComponent)\traw=\(raw)\tpre=\(processedText)\tllm=\(llm)\tout=\(text)\tllmraw=\(llmRaw.debugDescription)\tdict=\(dict.debugDescription)\n", to: "test.log")
                 testFile = nil
+            } else if settings.debugMode {
+                // デバッグモード：本文も含めて debug.log に残す（端末内だけ。app.log には書かない）。
+                let dict = (engine as? SpeechAnalyzerEngine)?.lastDictation ?? ""
+                var llmRaw = ""
+                for u in units { llmRaw += await refinerForTest?.rawOutput(for: u.text) ?? u.text }
+                let f = ISO8601DateFormatter()
+                f.timeZone = .current
+                AppLog.append("\(f.string(from: Date()))\tmode=\(mode.rawValue)\trec=\(lastRecordingName ?? "")\t\(latency.lastSummary)\traw=\(raw.debugDescription)\tpre=\(processedText.debugDescription)\tllm=\(llm)\tout=\(text.debugDescription)\tllmraw=\(llmRaw.debugDescription)\tdict=\(dict.debugDescription)\n", to: "debug.log")
             }
             // 何も聞き取れなかったとき（話さずにもう一度押したなど）は、キャンセルと同じく何も出さずに閉じる。
             if text.isEmpty { hud.hide() }

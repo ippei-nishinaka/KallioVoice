@@ -85,7 +85,10 @@ extension AppDelegate {
                 // reply=テキストファイル：メール返信モードの返信元のメールとして使う（選択の代わり）。
                 let reply = comps?.queryItems?.first(where: { $0.name == "reply" })?.value
                     .flatMap { try? String(contentsOfFile: $0, encoding: .utf8) }
-                start(mode, testFile: URL(fileURLWithPath: path), testScreen: screen.map { URL(fileURLWithPath: $0) }, testReply: reply)
+                // kind=chat：チャット返信として試す。
+                let kind: SelectionReader.ReplyKind? = comps?.queryItems?.first(where: { $0.name == "kind" })?.value == "chat" ? .chat : nil
+                start(mode, testFile: URL(fileURLWithPath: path), testScreen: screen.map { URL(fileURLWithPath: $0) },
+                      testReply: reply, testKind: kind)
             default: state == .idle ? start(mode) : stop()
             }
         }
