@@ -14,7 +14,7 @@ Mac のどのアプリでも、ショートカットを押して話すと、整�
 ## 必要なもの
 
 - Apple Silicon の Mac、macOS 26 以降（SpeechAnalyzer と Foundation Models を使う）
-- Xcode（Swift 6）。Command Line Tools だけでもビルドできる（下の「ビルド」）
+- Xcode（Swift 6。2026-12-07 時点は Xcode 27.2 でビルド）。Command Line Tools だけでもビルドできる（下の「ビルド」）
 - Apple Intelligence をオン（Apple のモデルで清書するとき）
 - 清書とメール返信に .gguf のモデルを使う場合は、メモリ 24GB 程度と空き容量（Gemma 4 26B A4B で 14.6GB）
 
