@@ -293,3 +293,11 @@ Tools/WhisperBench/             # Whisper（WhisperKit）と比べるための�
   - **CPU の負荷**（本人の90秒の録音をテストで流し、`top` で1秒ごと。音声認識はアプリとは別の localspeechrecognition プロセスで動く。測定中 Steam が CPU を約100%使っていた）：待機中 0%、hybrid（3つの認識）録音中 平均 17.3%（アプリ 2.7%＋認識 14.6%）最大 64%、認識1つ（speech）平均 3.1% 最大 25%（コア1つ分を100%とした値。コアは10個）。GPU・Neural Engine の使用は powermetrics（管理者権限）が要るので測っていない。
   - **Xcode**：App Store のページを開いた（入手はユーザー）。入れた後は `sudo xcode-select -s /Applications/Xcode.app` と `sudo xcodebuild -license accept` が要る。build-app.sh は xcode-select が Command Line Tools のときだけ 26 系の SDK を選ぶので、Xcode に切り替えれば Xcode の SDK でビルドする。
 - **Xcode を入れた（2026-12-07）**：Xcode 27.2（27B52）、`xcode-select -p` は /Applications/Xcode.app/Contents/Developer。build-app.sh は Xcode の SDK（macOS 27.2）でビルドする（26 系の SDK を選ぶ回避策は Command Line Tools のときだけ働く）。警告は古い書き方（llama.cpp の llama_batch_get_one・llama_decode、GenerationOptions の sampling:）だけ。`sampling:` は Command Line Tools の 26.5 SDK でもビルドできるよう残している。単体テスト5種・テスト音声・本人の90秒の録音（貼付文 10.6%）・メール／チャット返信は変わらず。まだしていない：Apple ID の開発用証明書（Team ID 付き）での署名と、それによるライブラリの検証の復活、Instruments での GPU・Neural Engine・電池の計測。
+- **GPU・Neural Engine・電池の計測（2026-12-07、Xcode の xctrace で。管理者権限なし）**：Power Profiler は macOS では使えない（「not supported on macOS」）。`xcrun xctrace record --template "Core AI" --all-processes` で Neural Engine の区間（ane-hw-intervals）と GPU の区間（metal-gpu-intervals、プロセスごと）を取り、`xctrace export --xpath` で集計した。電池への影響は `top -stats power`（アクティビティモニタの「エネルギー影響」と同じ指標）。
+  | 場面 | Neural Engine | GPU（KallioVoice） | エネルギー影響（アプリ＋認識） |
+  |---|---|---|---|
+  | 待機中 | — | — | 平均 0.4 |
+  | 認識（本人の90秒の録音、hybrid） | 712回・合計 2.1秒（期間の 2.4%） | 0（認識のプロセスも GPU は使わない） | 平均 33.9（アプリ 6.1＋認識 27.8）、最大 75.7 |
+  | Gemma 4 で清書3回＋メール返信2回（45秒） | — | 合計 4.1秒（期間の 8.9%） | 平均 33.8（アプリ 15.2＋認識 18.6）、最大 78.9 |
+  - 音声認識は localspeechrecognition（macOS のプロセス）で動き、CPU と Neural Engine を使い、GPU は使わない。GPU は Gemma 4（Metal）だけ。ワット数（powermetrics、管理者権限が要る）は測っていない。
+  - 気づいた点：しばらく使わなかった後の最初の清書で、Gemma 4 が1トークンに 3.45秒かかった（2回目は 0.27秒）。外してはいない（使い回し 220 トークン）ので、使っていない間に macOS がモデルのメモリを圧縮・退避したとみられる。清書の時間制限 1.2秒に間に合わず、清書しないで貼ることになる。対策（例：言い直しの語が聞こえたら軽く1回動かして温める）は未実装。
