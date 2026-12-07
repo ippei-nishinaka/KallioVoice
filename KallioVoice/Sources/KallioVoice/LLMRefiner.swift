@@ -143,6 +143,15 @@ actor LLMRefiner {
         AppLog.write("LLM 準備完了（\(modelName)） \(ContinuousClock.now - t0)")
     }
 
+    /// しばらく使わなかった .gguf を温め直す（使わない間に macOS がモデルのメモリを圧縮・退避すると、
+    /// 次の清書の最初の1トークンに3秒以上かかり、時間制限に間に合わなかった）。短い依頼を1回だけ流す。
+    func rewarm() async {
+        guard llama != nil else { return }
+        let t0 = ContinuousClock.now
+        _ = try? await generate(system: Self.normalPrompt, user: "テスト")
+        AppLog.write("gguf を温め直した \(ContinuousClock.now - t0)")
+    }
+
     /// 清書する。timeout を超えたら nil。
     nonisolated func refine(_ text: String, system: String = LLMRefiner.normalPrompt,
                             timeout: Duration) async -> (String?, Outcome) {

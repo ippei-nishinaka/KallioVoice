@@ -30,6 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var ggufState: GgufState = .none
     var lastLLMUse = ContinuousClock.now
     var ggufIdleTimer: Timer?
+    var ggufWarming = false
     /// メール返信モード：返信元のメール（選んでいた文）を読むタスクと、返信文を作るタスク。
     var emailSourceTask: Task<SelectionReader.Result?, Never>?
     var composeTask: Task<(String?, LLMRefiner.Outcome), Never>?
@@ -505,7 +506,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// .gguf を読み込む（読み込み中・読み込み済みなら、使った時刻だけ更新する）。読み込みは数秒かかるので、メインスレッドの外で。
     func requestGguf() {
+        let idle = ContinuousClock.now - lastLLMUse
         lastLLMUse = ContinuousClock.now
+        // 読み込み済みでも、しばらく（1分以上）使っていなければ、裏で温め直す（停止までに間に合わせる）。
+        if ggufState == .loaded, idle > .seconds(60), !ggufWarming, let r = refiner {
+            ggufWarming = true
+            Task.detached { [weak self] in
+                await r.rewarm()
+                await MainActor.run { self?.ggufWarming = false }
+            }
+            return
+        }
         guard !settings.llmModel.isEmpty, let r = refiner, ggufState == .none else { return }
         ggufState = .loading
         let generation = llmGeneration
