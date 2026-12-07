@@ -1,0 +1,5 @@
+2026-12-03 tail -f ~/Library/Application Support/KallioVoice/app.log
+latency.jsonl settings.json test.log
+struct PostProcessor { func process() } ServiceNow instance login server
+screenTerms refineCorrections AppDelegate PhoneticMatcher ScreenTerms
+The server returned a timeout for the build engine.

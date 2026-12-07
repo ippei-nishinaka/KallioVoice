@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key>
+    <string>local.kallio.KallioVoice</string>
+    <key>CFBundleName</key>
+    <string>KallioVoice</string>
+    <key>CFBundleDisplayName</key>
+    <string>KallioVoice</string>
+    <key>CFBundleExecutable</key>
+    <string>KallioVoice</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>0.0.1</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>26.0</string>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>local.kallio.KallioVoice</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>kalliovoice</string>
+            </array>
+        </dict>
+    </array>
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>音声入力のためにマイクを使用します。音声は外部に送信されません。</string>
+    <key>NSSpeechRecognitionUsageDescription</key>
+    <string>端末内で音声を文字に変換します。</string>
+</dict>
+</plist>

@@ -1,0 +1,111 @@
+{
+  "hints": [
+    "MUTB",
+    "ServiceNow",
+    "Program Architect",
+    "西中地所",
+    "有明"
+  ],
+  "replace": {
+    "AntiGravity": "Antigravity",
+    "Chat GPT": "ChatGPT",
+    "ChatGBT": "ChatGPT",
+    "Claude code": "Claude Code",
+    "Claudeコード": "Claude Code",
+    "Cloude": "Claude",
+    "Github": "GitHub",
+    "Google workspace": "Google Workspace",
+    "Googleワークスペース": "Google Workspace",
+    "Mu TV": "MUTB",
+    "MuTV": "MUTB",
+    "Notebook LM": "NotebookLM",
+    "Youtube": "YouTube",
+    "エムユーティービー": "MUTB",
+    "サービスナウ": "ServiceNow",
+    "チャットGPT": "ChatGPT",
+    "ノートブックLM": "NotebookLM",
+    "プログラムアーキテクト": "Program Architect"
+  },
+  "words": [
+    {
+      "reading": "くろーどこーど",
+      "word": "Claude Code"
+    },
+    {
+      "reading": "くろーど・こーど",
+      "word": "Claude Code"
+    },
+    {
+      "reading": "くろーど",
+      "word": "Claude"
+    },
+    {
+      "reading": "ちゃっとじーぴーてぃー",
+      "word": "ChatGPT"
+    },
+    {
+      "reading": "ちゃっとじーぴーてぃ",
+      "word": "ChatGPT"
+    },
+    {
+      "reading": "こーでっくす",
+      "word": "Codex"
+    },
+    {
+      "reading": "あんちぐらびてぃ",
+      "word": "Antigravity"
+    },
+    {
+      "reading": "あんてぃぐらびてぃ",
+      "word": "Antigravity"
+    },
+    {
+      "reading": "じぇみに",
+      "word": "Gemini"
+    },
+    {
+      "reading": "のーとぶっくえるえむ",
+      "word": "NotebookLM"
+    },
+    {
+      "reading": "ぐーぐるわーくすぺーす",
+      "word": "Google Workspace"
+    },
+    {
+      "reading": "たいぷれす",
+      "word": "Typeless"
+    },
+    {
+      "reading": "さぶすたっく",
+      "word": "Substack"
+    },
+    {
+      "reading": "すれっず",
+      "word": "Threads"
+    },
+    {
+      "reading": "いんすたぐらむ",
+      "word": "Instagram"
+    },
+    {
+      "reading": "のーしょん",
+      "word": "Notion"
+    },
+    {
+      "reading": "ゆーちゅーぶ",
+      "word": "YouTube"
+    },
+    {
+      "reading": "すらっく",
+      "word": "Slack"
+    },
+    {
+      "reading": "ぎっとはぶ",
+      "word": "GitHub"
+    },
+    {
+      "reading": "じーめーる",
+      "word": "Gmail"
+    }
+  ]
+}

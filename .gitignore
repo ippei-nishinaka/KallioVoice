@@ -1,0 +1,8 @@
+.DS_Store
+# ビルドの成果物
+KallioVoice/.build/
+KallioVoice/build/
+KallioVoice/Tools/WhisperBench/.build/
+KallioVoice/Tools/WhisperBench/Package.resolved
+*.xcodeproj/xcuserdata/
+.swiftpm/
