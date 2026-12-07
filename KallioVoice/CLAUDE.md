@@ -305,3 +305,11 @@ Tools/WhisperBench/             # Whisper（WhisperKit）と比べるための�
 - **メール返信の名乗りと署名（2026-12-07〜08、ユーザーの要望）**：設定画面に「メール返信」（名乗り・署名とも複数行の入力欄）。`emailIntro` は LLM に「冒頭の挨拶の直後にそのまま入れる」と渡す。`emailSignature` は LLM に書かせず、空白の整理の後に返信文の最後へそのまま付ける（整理の前に付けると「山田 太郎」の空白が消えた）。順は 返信文 → 空行 → 署名 → 空行 → 選んでいた返信元の文。チャット返信には付けない。既定は空。
 - **llama.cpp の新しい API（2026-12-07）**：llama_batch_get_one・llama_decode（非推奨）を llama_batch_ext（トークンごとに位置を set_pos、最後のトークンだけ set_output_logits）と llama_process(LLAMA_PROCESS_TYPE_DECODE) に置き換えた（`LlamaModel.process`）。清書・メール返信・チャット返信は前と同じ結果と速さ。Apple の `GenerationOptions(sampling:)` は Command Line Tools の 26.5 SDK でもビルドできるよう残している（27 SDK では非推奨の警告）。
 - **開発用証明書での署名（2026-12-08）**：ユーザーが Xcode に Apple ID を追加し「Apple Development: … (NKBQQL6TYP)」を作った（Personal Team、Team ID 68W89RTKH8）。キーチェーンに新しい中間証明書 WWDR G3 が無く（2023年に期限切れの古い WWDR だけ）、「unable to build chain to self-signed root」で署名できなかったので、ユーザーの許可を得て https://www.apple.com/certificateauthority/AppleWWDRCAG3.cer をログインキーチェーンに追加した（信頼設定は変えていない。SHA-256 DC:F2:18:78:…:60:1F）。build-app.sh は SIGN_IDENTITY → Apple Development → 最初の ID → ad-hoc の順に選び、Apple Development / Developer ID なら entitlements から `disable-library-validation` を除いて署名する（アプリと llama.framework が同じ Team ID になるため）。ライブラリの検証を戻した状態で起動し、Gemma 4 の読み込み・清書を確認。署名が変わったので TCC の許可（マイク・アクセシビリティ・画面収録・入力監視）はやり直しが要る。
+- **ワット数（powermetrics、2026-12-08、ユーザーが sudo で実行）**：`sudo powermetrics --samplers cpu_power,gpu_power,ane_power -i 1000 -n 130`。Mac 全体の値（プロセスごとではない）。測定中も Steam が CPU を常に約100%、Chrome が約25%×2 使っていて、背景の電力が大きく揺れた。
+  | 場面 | CPU | GPU | ANE | 合計 平均（最大） |
+  |---|---|---|---|---|
+  | 待機中（10秒） | 6.5 W | 0.02 W | 0 | 6.5 W（7.0 W） |
+  | 認識（本人の90秒の録音） | 4.0 W | 0.06 W | 0.02 W | 4.1 W（14.2 W） |
+  | Gemma 4（清書2回＋メール返信1回、22秒） | 10.7 W | 0.92 W | 0.18 W | 11.8 W（20.6 W） |
+  | その後の待機（9秒） | 10.2 W | 0.52 W | 0 | 10.7 W（14.9 W） |
+  - 認識の分は背景（Steam など）の揺れに埋もれて見分けられない（待機中より低かった）。ANE は認識中 平均 0.02 W とごく小さい。Gemma 4 の間は GPU 約 0.9 W・最大 20.6 W まで上がる。正確な差を見るには Steam などを止めて測り直す必要がある。
