@@ -76,10 +76,31 @@ final class PhysicalKeys {
         } else {
             AppLog.write("修飾キーの割り当て（\(names.joined(separator: "・"))）を見分けるには入力監視の許可が要る rc=\(rc) access=\(access.rawValue)")
             _ = IOHIDRequestAccess(kIOHIDRequestTypeListenEvent)
+            watchForAccess()
+        }
+    }
+
+    /// 入力監視の許可が無い間、3秒ごとに確かめ、オンになったらその場で生の入力を読み始める
+    /// （起動したときに1回確かめるだけだと、あとで許可しても起動し直すまで効かなかった）。
+    private var accessTimer: Timer?
+    private func watchForAccess() {
+        accessTimer?.invalidate()
+        accessTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
+            onMain {
+                guard let self, let m = self.manager, !self.available else { self?.accessTimer?.invalidate(); return }
+                guard IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) == kIOHIDAccessTypeGranted else { return }
+                IOHIDManagerClose(m, IOOptionBits(kIOHIDOptionsTypeNone))
+                let rc = IOHIDManagerOpen(m, IOOptionBits(kIOHIDOptionsTypeNone))
+                self.available = rc == kIOReturnSuccess
+                AppLog.write(self.available ? "入力監視の許可を確認した。修飾キーの割り当てを見分ける" : "入力監視の許可はあるが開けない rc=\(rc)")
+                if self.available { self.accessTimer?.invalidate(); self.accessTimer = nil }
+            }
         }
     }
 
     func stop() {
+        accessTimer?.invalidate()
+        accessTimer = nil
         if let manager { IOHIDManagerClose(manager, IOOptionBits(kIOHIDOptionsTypeNone)) }
         manager = nil
         available = false

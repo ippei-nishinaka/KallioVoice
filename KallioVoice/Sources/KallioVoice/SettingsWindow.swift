@@ -88,6 +88,7 @@ private struct SettingsView: View {
                         TextEditor(text: $settings.emailIntro)
                             .font(.body)
                             .frame(minHeight: 50)
+                            .overlay(alignment: .topLeading) { Placeholder(show: settings.emailIntro.isEmpty, text: "例：株式会社〇〇の山田です。") }
                             .overlay(RoundedRectangle(cornerRadius: 4).stroke(.quaternary))
                     }
                     VStack(alignment: .leading, spacing: 4) {
@@ -95,6 +96,10 @@ private struct SettingsView: View {
                         TextEditor(text: $settings.emailSignature)
                             .font(.body)
                             .frame(minHeight: 90)
+                            .overlay(alignment: .topLeading) {
+                                Placeholder(show: settings.emailSignature.isEmpty,
+                                            text: "例：\n――――――――――\n山田 太郎\n株式会社〇〇 営業部\nyamada@example.com\n03-0000-0000")
+                            }
                             .overlay(RoundedRectangle(cornerRadius: 4).stroke(.quaternary))
                     }
                 } header: {
@@ -300,5 +305,21 @@ private struct ShortcutRecorder: View {
         for (en, ja) in sides where key.hasPrefix(en) { prefix = ja; key.removeFirst(en.count) }
         let keyName = mods[key].map { prefix + $0 } ?? (key.count == 1 ? key.uppercased() : key.capitalized)
         return (spec.modifiers.map { mods[$0.lowercased()] ?? $0 } + [keyName]).joined(separator: "＋")
+    }
+}
+
+/// TextEditor が空のときに出す薄い字の例（TextEditor には placeholder が無いため）。クリックは下の欄に通す。
+private struct Placeholder: View {
+    let show: Bool
+    let text: String
+    var body: some View {
+        if show {
+            Text(text)
+                .font(.body)
+                .foregroundStyle(.tertiary)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 1)
+                .allowsHitTesting(false)
+        }
     }
 }
