@@ -292,7 +292,7 @@ private struct SettingsView: View {
                             Text("\(settings.inputDevice)（見つからない）").tag(settings.inputDevice)
                         }
                     }
-                    .labelsHidden().frame(width: 260)
+                    .labelsHidden().fixedSize()
                 }
             }
         }
@@ -328,13 +328,13 @@ private struct SettingsView: View {
                             Text("\(settings.llmModel)（見つからない）").tag(settings.llmModel)
                         }
                     }
-                    .labelsHidden().frame(width: 320)
+                    .labelsHidden().fixedSize()
                 }
                 Row(title: "使わなければ外すまでの時間") {
                     Picker("", selection: $settings.llmIdleUnloadMinutes) {
                         Text("5分").tag(5); Text("10分").tag(10); Text("30分").tag(30); Text("外さない").tag(0)
                     }
-                    .labelsHidden().frame(width: 140)
+                    .labelsHidden().fixedSize()
                 }
                 Row(title: "Models フォルダ") {
                     Button("開く") {
