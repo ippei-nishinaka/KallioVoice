@@ -20,6 +20,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/KallioVoice"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 find Resources -name '*.json' -exec cp {} "$APP/Contents/Resources/" \; 2>/dev/null || true
+cp Resources/AppIcon.icns "$APP/Contents/Resources/"   # アプリのアイコン（scripts/make-icon.sh で作る）
 # llama.cpp（.gguf のモデル用）の動的ライブラリを同梱する。
 mkdir -p "$APP/Contents/Frameworks"
 LLAMA="$(dirname "$BIN")/llama.framework"

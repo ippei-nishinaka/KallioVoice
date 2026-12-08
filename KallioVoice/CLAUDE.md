@@ -314,3 +314,4 @@ Tools/WhisperBench/             # Whisper（WhisperKit）と比べるための�
   | その後の待機（9秒） | 10.2 W | 0.52 W | 0 | 10.7 W（14.9 W） |
   - 認識の分は背景（Steam など）の揺れに埋もれて見分けられない（待機中より低かった）。ANE は認識中 平均 0.02 W とごく小さい。Gemma 4 の間は GPU 約 0.9 W・最大 20.6 W まで上がる。正確な差を見るには Steam などを止めて測り直す必要がある。
 - **Caps Lock でまた始まった（2026-12-08）**：署名を開発用証明書に替えたので入力監視の許可が外れていた（`IOHIDCheckAccess` が拒否 access=1。システム設定の一覧に残る KallioVoice は古い署名を指すので効かない）。許可が無いと Caps Lock と右Command を見分けられない。起動時に1回しか確かめていなかったので、許可が無い間は3秒ごとに確かめ、オンになったらその場で生の入力を開き直すようにした（`app.log` に「入力監視の許可を確認した」）。あわせて、設定画面の名乗り・署名の入力欄に、空のとき薄い字の例を出す。
+- **入力監視の許可とアプリのアイコン（2026-12-08）**：入力監視の一覧に新しい署名の KallioVoice が出てこなかった（古い「拒否」の記録が残り、IOHIDRequestAccess がダイアログを出さなかった）。ユーザーの了解を得て `tccutil reset ListenEvent local.kallio.KallioVoice` で記録を消し、起動し直すとダイアログが出て、許可後に「修飾キーの割り当てを見分ける」になった。アプリのアイコンを作った：角の丸い四角（藍色→青緑）に白い声の波形9本（`scripts/make-icon.swift` で描き、`scripts/make-icon.sh` で `Resources/AppIcon.icns` を作る。Info.plist の CFBundleIconFile = AppIcon、build-app.sh が同梱する）。
