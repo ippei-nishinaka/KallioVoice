@@ -30,7 +30,7 @@ extension AppDelegate {
     func rebuildMenu() {
         menu.removeAllItems()
         let mic = permissions.microphone, ax = permissions.accessibility
-        menu.addItem(withTitle: "通常: \(settings.normalHotKey)　メール: \(settings.emailHotKey)（\(settings.activation == .toggle ? "トグル" : "ホールド")）",
+        menu.addItem(withTitle: "通常: \(settings.normalHotKey)　メール: \(settings.emailHotKey)　チャット: \(settings.chatHotKey)（\(settings.activation == .toggle ? "トグル" : "ホールド")）",
                      action: nil, keyEquivalent: "")
         menu.addItem(withTitle: "直近: \(latency.lastSummary)", action: nil, keyEquivalent: "")
         if recordDir != nil {
@@ -147,7 +147,7 @@ extension AppDelegate {
         settingsWindow.onRecordingShortcut = { [weak self] on in
             guard let self else { return }
             if on { self.hotkeys.unregisterMain() }
-            else { self.hotkeys.registerMain(normal: self.settings.normalHotKey, email: self.settings.emailHotKey) }
+            else { self.hotkeys.registerMain(normal: self.settings.normalHotKey, email: self.settings.emailHotKey, chat: self.settings.chatHotKey) }
         }
         settingsWindow.show()
     }
@@ -174,7 +174,7 @@ extension AppDelegate {
     @objc func reloadSettings() {
         settings = Settings.load()
         engine.setRecognizer(settings.recognizer)
-        hotkeys.registerMain(normal: settings.normalHotKey, email: settings.emailHotKey)
+        hotkeys.registerMain(normal: settings.normalHotKey, email: settings.emailHotKey, chat: settings.chatHotKey)
         processor = PostProcessor.load()
         engine.setHints(processor.hints)
         configureLLM()

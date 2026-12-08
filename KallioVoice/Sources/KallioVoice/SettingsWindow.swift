@@ -149,16 +149,13 @@ private struct Row<Control: View>: View {
 
 private struct SettingsView: View {
     @State var settings: Settings
-    @State private var words: [WordRow]
+    @State private var words: [DictionaryEditor.Entry]
     let devices: [String]
     let models: [String]
     let onRecording: (Bool) -> Void
     let onSave: (Settings, PostProcessor.Dictionary) -> Void
     let onCancel: () -> Void
 
-    struct WordRow: Identifiable { let id = UUID(); var reading: String; var word: String }
-    /// 辞書の検索（よみがな・言葉のどちらかに含まれる語だけを出す）。
-    @State private var query = ""
     @State private var pane: Pane = .general
     @State private var confirmClear = false
     @State private var confirmReset = false
@@ -168,7 +165,7 @@ private struct SettingsView: View {
          onRecording: @escaping (Bool) -> Void,
          onSave: @escaping (Settings, PostProcessor.Dictionary) -> Void, onCancel: @escaping () -> Void) {
         _settings = State(initialValue: settings)
-        _words = State(initialValue: Self.sortedByReading(dictionary.words).map { WordRow(reading: $0.reading, word: $0.word) })
+        _words = State(initialValue: DictionaryEditor.entries(from: dictionary))
         _pane = State(initialValue: pane)
         self.devices = devices
         self.models = models
@@ -198,7 +195,7 @@ private struct SettingsView: View {
                 Divider()
                 HStack {
                     if sameShortcut {
-                        Text("2つのショートカットが同じです").font(.caption).foregroundStyle(.red)
+                        Text("同じショートカットが2つあります").font(.caption).foregroundStyle(.red)
                     }
                     Spacer()
                     Button("キャンセル", action: onCancel).keyboardShortcut(.cancelAction)
@@ -267,7 +264,7 @@ private struct SettingsView: View {
         case .recognition: recognition
         case .model: model
         case .email: email
-        case .dictionary: dictionaryPane
+        case .dictionary: DictionaryEditor(entries: $words)
         case .advanced: advanced
         }
     }
@@ -279,9 +276,10 @@ private struct SettingsView: View {
                     Toggle("", isOn: $settings.launchAtLogin).toggleStyle(.switch).labelsHidden()
                 }
             }
-            Card("ショートカット", footer: "欄をクリックしてキーを押すと変更できます。右Command のような修飾キー1つだけ（押して離す）、Shift を押しながら右Command のような組み合わせ、Option＋Space のような組み合わせを使えます。Esc でやめます。録音中は Enter で確定、Esc でキャンセルします。") {
+            Card("ショートカット", footer: "欄をクリックしてキーを押すと変更できます。右Command のような修飾キー1つだけ（押して離す）、Shift を押しながら右Command のような組み合わせ、Option＋Space のような組み合わせを使えます。Esc でやめます。録音中は Enter で確定、Esc でキャンセルします。返信は、返信を書く欄にカーソルを置いて押します。返信元（開いているメール・チャットのやり取り）は前面の窓を文字認識して読みます（メールで文を選んでいればその文を使います）。チャットは用件だけで、呼びかけ・挨拶・結びは付けません。") {
                 ShortcutRecorder(title: "音声入力の開始・停止", spec: $settings.normalHotKey, onRecording: onRecording)
-                ShortcutRecorder(title: "メール・チャット返信", spec: $settings.emailHotKey, onRecording: onRecording)
+                ShortcutRecorder(title: "メール返信（宛名・名乗り・署名つき）", spec: $settings.emailHotKey, onRecording: onRecording)
+                ShortcutRecorder(title: "チャット（用件だけ）", spec: $settings.chatHotKey, onRecording: onRecording)
             }
             Card("マイク") {
                 Row(title: "使うマイク") {
@@ -316,20 +314,9 @@ private struct SettingsView: View {
 
     private var model: some View {
         VStack(alignment: .leading, spacing: 28) {
-            Card("清書と返信に使うモデル", footer: "モデルのファイル（.gguf）を Models フォルダに置くと選べます。すべて端末内で動きます。.gguf は言い直しの語が聞こえたときに読み込み、しばらく使わなければ外してメモリを返します（外している間は Apple のモデルを使います）。中国系のモデル（Qwen など）は使えない設定にしています。") {
-                Row(title: "モデル") {
-                    Picker("", selection: $settings.llmModel) {
-                        Text("Apple（端末内の Foundation Models）").tag("")
-                        ForEach(models, id: \.self) { m in
-                            if LlamaModel.isExcluded(m) { Text("\(m)（使わない設定のモデル）").tag(m).disabled(true) }
-                            else { Text(m).tag(m) }
-                        }
-                        if !settings.llmModel.isEmpty && !models.contains(settings.llmModel) {
-                            Text("\(settings.llmModel)（見つからない）").tag(settings.llmModel)
-                        }
-                    }
-                    .labelsHidden().fixedSize()
-                }
+            Card("使うモデル", footer: "モデルのファイル（.gguf）を Models フォルダに置くと選べます。すべて端末内で動きます。.gguf は使うときに読み込み（約10秒。返信は話している間に進みます）、しばらく使わなければ外してメモリを返します（外している間の清書は Apple のモデルを使います）。返信は、画面から読んだメールを Apple のモデルだと差出人の立場で書いてしまうことがあるため、Gemma 4 をおすすめします。中国系のモデル（Qwen など）は使えない設定にしています。") {
+                Row(title: "音声入力の清書") { modelPicker($settings.llmModel) }
+                Row(title: "メール返信・チャット") { modelPicker($settings.replyModel) }
                 Row(title: "使わなければ外すまでの時間") {
                     Picker("", selection: $settings.llmIdleUnloadMinutes) {
                         Text("5分").tag(5); Text("10分").tag(10); Text("30分").tag(30); Text("外さない").tag(0)
@@ -348,7 +335,7 @@ private struct SettingsView: View {
 
     private var email: some View {
         VStack(alignment: .leading, spacing: 28) {
-            Card("名乗りと署名", footer: "名乗りは、返信文の冒頭の挨拶（お世話になっております。）の直後に入ります。署名は、返信文の最後にそのまま付けます（LLM には書かせません）。チャット返信には付けません。空にすると入れません。") {
+            Card("名乗りと署名", footer: "名乗りは、返信文の冒頭の挨拶（お世話になっております。）の直後に入ります。署名は、返信文の最後にそのまま付けます（LLM には書かせません）。チャットには付けません。空にすると入れません。") {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("名乗り")
                     editor($settings.emailIntro, height: 54, placeholder: "例：株式会社〇〇の山田です。")
@@ -373,44 +360,6 @@ private struct SettingsView: View {
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(.quaternary))
     }
 
-    private var dictionaryPane: some View {
-        VStack(alignment: .leading, spacing: 28) {
-            HStack(spacing: 12) {
-                HStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                    TextField("検索", text: $query, prompt: Text("よみがな・言葉で検索")).textFieldStyle(.plain)
-                    if !query.isEmpty {
-                        Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
-                            .buttonStyle(.borderless)
-                    }
-                }
-                .padding(.horizontal, 10).padding(.vertical, 6)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.06)))
-                Text(query.isEmpty ? "\(words.count)語" : "\(shownWords.count) / \(words.count)語")
-                    .font(.caption).foregroundStyle(.secondary).monospacedDigit()
-                Button {
-                    // 追加した行が見えるよう、検索を外して先頭に入れる（並べ替えは保存して開き直したとき）。
-                    query = ""
-                    words.insert(WordRow(reading: "", word: ""), at: 0)
-                } label: { Label("語を追加", systemImage: "plus") }
-            }
-            Card("よみがな → 言葉（よみがな順）", footer: "よみがなで聞き取れた語を、言葉に置き換えます。読みが少し崩れていても、近ければ直します。音声入力のあとに手で直した語も、登録するとここに入ります。") {
-                if shownWords.isEmpty {
-                    Text(words.isEmpty ? "まだ語がありません" : "「\(query)」を含む語はありません").foregroundStyle(.secondary)
-                }
-                ForEach(shownWords) { r in
-                    HStack {
-                        TextField("よみがな", text: row(r.id).reading, prompt: Text("さーびすなう")).textFieldStyle(.roundedBorder)
-                        Image(systemName: "arrow.right").foregroundStyle(.secondary)
-                        TextField("言葉", text: row(r.id).word, prompt: Text("ServiceNow")).textFieldStyle(.roundedBorder)
-                        Button { words.removeAll { $0.id == r.id } } label: { Image(systemName: "trash").foregroundStyle(.red) }
-                            .buttonStyle(.borderless)
-                    }
-                }
-            }
-        }
-    }
-
     private var advanced: some View {
         VStack(alignment: .leading, spacing: 28) {
             Card("デバッグ", footer: "デバッグモードがオンのあいだ、音声入力の音声（recordings フォルダ）と、認識した文・整えた文・LLM の答え（debug.log）を、この Mac の中だけに残します。不具合を調べるためのもので、外には送りません。") {
@@ -427,28 +376,116 @@ private struct SettingsView: View {
         }
     }
 
+    /// モデルの選択肢（Apple と Models フォルダの .gguf）。
+    private func modelPicker(_ selection: Binding<String>) -> some View {
+        Picker("", selection: selection) {
+            Text("Apple（端末内の Foundation Models）").tag("")
+            ForEach(models, id: \.self) { m in
+                if LlamaModel.isExcluded(m) { Text("\(m)（使わない設定のモデル）").tag(m).disabled(true) }
+                else { Text(m).tag(m) }
+            }
+            if !selection.wrappedValue.isEmpty && !models.contains(selection.wrappedValue) {
+                Text("\(selection.wrappedValue)（見つからない）").tag(selection.wrappedValue)
+            }
+        }
+        .labelsHidden().fixedSize()
+    }
+
     private var sameShortcut: Bool {
-        settings.normalHotKey.key.lowercased() == settings.emailHotKey.key.lowercased()
-            && Set(settings.normalHotKey.modifiers.map { $0.lowercased() }) == Set(settings.emailHotKey.modifiers.map { $0.lowercased() })
+        let keys = [settings.normalHotKey, settings.emailHotKey, settings.chatHotKey]
+            .map { "\($0.key.lowercased())|\($0.modifiers.map { $0.lowercased() }.sorted())" }
+        return Set(keys).count < keys.count
+    }
+
+    private var dictionary: PostProcessor.Dictionary { DictionaryEditor.dictionary(from: words) }
+}
+
+/// 設定画面の辞書：よみがな → 言葉の一覧（よみがな順）と、検索・追加・削除。
+private struct DictionaryEditor: View {
+    struct Entry: Identifiable { let id = UUID(); var reading: String; var word: String }
+
+    @Binding var entries: [Entry]
+    /// よみがな・言葉のどちらかに含まれる語だけを出す。
+    @State private var query = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 28) {
+            HStack(spacing: 12) {
+                searchField
+                Text(query.isEmpty ? "\(entries.count)語" : "\(shown.count) / \(entries.count)語")
+                    .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                Button {
+                    // 追加した行が見えるよう、検索を外して先頭に入れる（並べ替えは保存して開き直したとき）。
+                    query = ""
+                    entries.insert(Entry(reading: "", word: ""), at: 0)
+                } label: { Label("語を追加", systemImage: "plus") }
+            }
+            Card("よみがな → 言葉（よみがな順）", footer: "よみがなで聞き取れた語を、言葉に置き換えます。読みが少し崩れていても、近ければ直します。音声入力のあとに手で直した語も、登録するとここに入ります。") {
+                if shown.isEmpty {
+                    Text(entries.isEmpty ? "まだ語がありません" : "「\(query)」を含む語はありません").foregroundStyle(.secondary)
+                }
+                ForEach(shown) { e in
+                    HStack {
+                        TextField("よみがな", text: binding(e.id).reading, prompt: Text("さーびすなう")).textFieldStyle(.roundedBorder)
+                        Image(systemName: "arrow.right").foregroundStyle(.secondary)
+                        TextField("言葉", text: binding(e.id).word, prompt: Text("ServiceNow")).textFieldStyle(.roundedBorder)
+                        Button { entries.removeAll { $0.id == e.id } } label: { Image(systemName: "trash").foregroundStyle(.red) }
+                            .buttonStyle(.borderless)
+                    }
+                }
+            }
+        }
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField("検索", text: $query, prompt: Text("よみがな・言葉で検索")).textFieldStyle(.plain)
+            if !query.isEmpty {
+                Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                    .buttonStyle(.borderless)
+            }
+        }
+        .padding(.horizontal, 10).padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.06)))
     }
 
     /// 検索に合う語。よみがなはひらがな・カタカナを区別せず、言葉は大文字・小文字を区別しない。
     /// 入れたばかりの空の行は、検索中でも出す。
-    private var shownWords: [WordRow] {
+    private var shown: [Entry] {
         let q = query.trimmingCharacters(in: .whitespaces)
-        guard !q.isEmpty else { return words }
+        guard !q.isEmpty else { return entries }
         let kana = Kana.hiragana(q)
-        return words.filter { r in
-            (r.reading.isEmpty && r.word.isEmpty)
-                || Kana.hiragana(r.reading).localizedCaseInsensitiveContains(kana)
-                || r.word.localizedCaseInsensitiveContains(q)
+        return entries.filter { e in
+            (e.reading.isEmpty && e.word.isEmpty)
+                || Kana.hiragana(e.reading).localizedCaseInsensitiveContains(kana)
+                || e.word.localizedCaseInsensitiveContains(q)
         }
     }
 
-    /// 行を id で引く（検索で絞った一覧から、元の words を書き換えるため）。
-    private func row(_ id: UUID) -> Binding<WordRow> {
-        Binding(get: { words.first { $0.id == id } ?? WordRow(reading: "", word: "") },
-                set: { v in if let i = words.firstIndex(where: { $0.id == id }) { words[i] = v } })
+    /// 行を id で引く（検索で絞った一覧から、元の entries を書き換えるため）。
+    private func binding(_ id: UUID) -> Binding<Entry> {
+        Binding(get: { entries.first { $0.id == id } ?? Entry(reading: "", word: "") },
+                set: { v in if let i = entries.firstIndex(where: { $0.id == id }) { entries[i] = v } })
+    }
+
+    /// dictionary.json の語 → 一覧の行（よみがな順）。
+    static func entries(from d: PostProcessor.Dictionary) -> [Entry] {
+        sortedByReading(d.words).map { Entry(reading: $0.reading, word: $0.word) }
+    }
+
+    /// 一覧の行 → 保存する語（よみがなはひらがなに、空の行と重複は除き、よみがな順）。
+    static func dictionary(from entries: [Entry]) -> PostProcessor.Dictionary {
+        var d = PostProcessor.Dictionary()
+        var seen = Set<PostProcessor.Dictionary.Word>()
+        for e in entries {
+            let reading = Kana.hiragana(e.reading.trimmingCharacters(in: .whitespaces))
+            let word = e.word.trimmingCharacters(in: .whitespaces)
+            let w = PostProcessor.Dictionary.Word(reading: reading, word: word)
+            if !reading.isEmpty && !word.isEmpty && seen.insert(w).inserted { d.words.append(w) }
+        }
+        d.words = sortedByReading(d.words)
+        return d
     }
 
     /// よみがなの昇順（同じよみがなは言葉の順）。
@@ -459,20 +496,6 @@ private struct SettingsView: View {
             if r != .orderedSame { return r == .orderedAscending }
             return $0.word.compare($1.word, options: .caseInsensitive, locale: ja) == .orderedAscending
         }
-    }
-
-    private var dictionary: PostProcessor.Dictionary {
-        var d = PostProcessor.Dictionary()
-        var seen = Set<PostProcessor.Dictionary.Word>()
-        for r in words {
-            let reading = Kana.hiragana(r.reading.trimmingCharacters(in: .whitespaces))
-            let word = r.word.trimmingCharacters(in: .whitespaces)
-            let w = PostProcessor.Dictionary.Word(reading: reading, word: word)
-            if !reading.isEmpty && !word.isEmpty && seen.insert(w).inserted { d.words.append(w) }
-        }
-        // dictionary.json にも、よみがな順で書く。
-        d.words = Self.sortedByReading(d.words)
-        return d
     }
 }
 
