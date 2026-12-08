@@ -90,7 +90,9 @@ KallioVoice/                ← 2026-12-05 に旧名 LocalVoice から改名
 ├── TestAudio/              # テスト音声（Kyoko の合成音声 e1〜e6・k11〜k17.aiff）と画面の語の代わりの screen.txt
 └── Sources/KallioVoice/
     ├── main.swift, Settings.swift, SettingsWindow.swift（設定画面）
-    ├── AppDelegate.swift             # 状態、起動、ホットキー、録音の開始・停止・キャンセル、清書（LLM）
+    ├── AppDelegate.swift             # 状態、起動、ホットキー、録音の開始・キャンセル、清書（LLM）と .gguf の読み込み・外し
+    ├── AppDelegate+Finish.swift      # 停止から貼り付けまで（認識の確定 → 画面の語 → Delete・言い直しの決まりごと → 返信文 → 清書 → 貼り付け → 本文のログ）
+    ├── AppDelegate+Delete.swift      # 録音中の Delete（1文字消す・押し続けて繰り返す、HUD の表示）
     ├── AppDelegate+URLScheme.swift   # kalliovoice://…（BetterTouchTool 用と開発用）
     ├── AppDelegate+ScreenTerms.swift # 画面の語・OCR・辞書の語で照合器を作る
     ├── AppDelegate+Candidates.swift  # 辞書の候補（手直しから集めたもの）
@@ -99,6 +101,8 @@ KallioVoice/                ← 2026-12-05 に旧名 LocalVoice から改名
     ├── AudioCapture.swift, AudioDevices.swift, AudioFileFeeder.swift
     ├── TranscriptionEngine.swift, OverlayHUD.swift
     ├── PostProcessor.swift, PasteHelper.swift, LatencyLogger.swift
+    ├── DeleteTracker.swift         # 録音中に Delete で消した文字を、認識の書き換え後も消したままにする
+    ├── RuleCorrector.swift, NewlineAligner.swift, SelectionReader.swift, PhysicalKeys.swift, MainThread.swift
     ├── CorrectionLearner.swift, CandidateStore.swift, CorrectionPrompt.swift
     ├── CorrectionDetector.swift    # M3
     ├── LLMRefiner.swift            # M3（Apple の Foundation Models）
@@ -324,3 +328,9 @@ Tools/WhisperBench/             # Whisper（WhisperKit）と比べるための�
 - **辞書の一覧をよみがな順にし、検索をつけた（2026-12-08、ユーザーの要望）**：設定画面の辞書は、開いたときによみがなの昇順（同じよみがなは言葉の順、ja_JP の比較）に並べ、保存するときも dictionary.json にこの順で書く。編集中は並べ替えない（打っている行が飛ぶため。追加した行は先頭に入り、保存して開き直すと並ぶ）。上に検索欄（よみがな・言葉のどちらかに含む語だけを出す。よみがなはひらがな・カタカナを区別せず、言葉は大文字・小文字を区別しない）と語数（絞り込み中は「12 / 139語」）、「語を追加」（押すと検索を外す）。絞った一覧から元の行を書き換えるため、行は id で引く。
 - **略語の別の読みを辞書に入れた（2026-12-08、ユーザーの要望「あいたむ・ITAM、あいとむ・ITOM のような読み方も」）**：言葉として読む略語・別の読みを24件（あいたむ→ITAM、あいとむ→ITOM、あいてぃる→ITIL、せくおぷす→SecOps、でぶおぷす→DevOps、えーあいおぷす→AIOps、ふぃんおぷす→FinOps、さーす→SaaS、いあーす・あいあーす→IaaS、さむる→SAML、おーおーす→OAuth、えるだっぷ→LDAP、えすえるえー→SLA、えーてぃーえふ→ATF、えむしーぴー→MCP、しーえむでーびー→CMDB、えっちあーるえすでぃー→HRSD、いーえすえむ→ESM、あいてぃーびーえむ→ITBM、えーぴーえむ→APM、ぴーぴーえむ→PPM、でーたゔぁーす→Dataverse、あずーる→Azure）と、英字とかなが混ざった形（CMデービー・CMディービー→CMDB など）を replace に。「ぱーす」→ PaaS（パース＝透視図）、「さむ」→ SAM、「はむ」→ HAM、「らぐ」→ RAG は普通の語と重なるので入れていない。テスト音声4件はすべて英字の表記になり（「ITAMとITOMの担当を分けてITILに沿って進めます。」など）、本人の90秒の録音で辞書のせいで英字に変わった語は無し。
 - **設定画面の選択肢の位置（2026-12-08）**：マイク・モデル・外すまでの時間の選択肢（Picker）が固定の幅の枠の中で中央に寄り、右端がそろっていなかった。`.fixedSize()` で中身の幅にし、行の右端にそろえた。
+- **リファクタリング（2026-12-08、ユーザーの指示「リファクタして、PR」）**：動きは変えずに整理した（ブランチ refactor/stop-pipeline）。
+  - 停止から貼り付けまでの約190行の `stop()` を `AppDelegate+Finish.swift` に移し、段階ごとの関数に分けた：`finishRecognition`（認識の確定と改行）、`applyLateScreenTerms`、`applyDeletesAndRules`、`composeReply`（返信文。Esc でやめたら nil）、`refineUnits`（清書）、`assemble`（つなぐ・空白・署名の順）、`deliver`（貼る／パスワード欄ならクリップボード）、`writeContentLog`（test.log と debug.log の2つの似た書き込みを1つに。書く形は前と同じ）、`endFinishing`（待機に戻す）。
+  - 録音中の Delete の処理を `AppDelegate+Delete.swift` に移した（ホットキーの繰り返し、`deleteOne`、HUD への表示）。
+  - `HotKeyManager.setEscapeEnabled` は Enter・Delete も奪うようになったので `setRecordingKeys` に名前を変えた。
+  - 設定画面の辞書（検索・追加・削除・よみがな順・保存の形への変換）を `DictionaryEditor` に分けた。検索の文字は辞書の項目を離れると消える（前は設定画面を閉じるまで残っていた）。
+  - 小さな違い：返信文を Esc でやめたとき、テスト音声の印（`testFile`）を消していなかった（テスト音声では Esc を奪わないので起きない）。待機に戻すときに必ず消すようにした。

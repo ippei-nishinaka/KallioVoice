@@ -81,8 +81,9 @@ final class HotKeyManager {
         updateMonitors()
     }
 
-    /// 録音中だけ Esc（キャンセル）と Enter（録音終了）を奪う。delete: Delete（認識した文を1文字消す）も奪う。
-    func setEscapeEnabled(_ on: Bool, delete: Bool = false) {
+    /// 録音中（と返信文を作っている間）だけ Esc（キャンセル）と Enter（録音終了）を奪う。
+    /// delete: Delete（認識した文を1文字消す）も奪う（録音中だけ）。
+    func setRecordingKeys(_ on: Bool, delete: Bool = false) {
         if on {
             register(HotKeySpec(key: "escape", modifiers: []), as: .escape)
             register(HotKeySpec(key: "return", modifiers: []), as: .enter)

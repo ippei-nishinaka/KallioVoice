@@ -149,16 +149,13 @@ private struct Row<Control: View>: View {
 
 private struct SettingsView: View {
     @State var settings: Settings
-    @State private var words: [WordRow]
+    @State private var words: [DictionaryEditor.Entry]
     let devices: [String]
     let models: [String]
     let onRecording: (Bool) -> Void
     let onSave: (Settings, PostProcessor.Dictionary) -> Void
     let onCancel: () -> Void
 
-    struct WordRow: Identifiable { let id = UUID(); var reading: String; var word: String }
-    /// 辞書の検索（よみがな・言葉のどちらかに含まれる語だけを出す）。
-    @State private var query = ""
     @State private var pane: Pane = .general
     @State private var confirmClear = false
     @State private var confirmReset = false
@@ -168,7 +165,7 @@ private struct SettingsView: View {
          onRecording: @escaping (Bool) -> Void,
          onSave: @escaping (Settings, PostProcessor.Dictionary) -> Void, onCancel: @escaping () -> Void) {
         _settings = State(initialValue: settings)
-        _words = State(initialValue: Self.sortedByReading(dictionary.words).map { WordRow(reading: $0.reading, word: $0.word) })
+        _words = State(initialValue: DictionaryEditor.entries(from: dictionary))
         _pane = State(initialValue: pane)
         self.devices = devices
         self.models = models
@@ -267,7 +264,7 @@ private struct SettingsView: View {
         case .recognition: recognition
         case .model: model
         case .email: email
-        case .dictionary: dictionaryPane
+        case .dictionary: DictionaryEditor(entries: $words)
         case .advanced: advanced
         }
     }
@@ -373,44 +370,6 @@ private struct SettingsView: View {
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(.quaternary))
     }
 
-    private var dictionaryPane: some View {
-        VStack(alignment: .leading, spacing: 28) {
-            HStack(spacing: 12) {
-                HStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                    TextField("検索", text: $query, prompt: Text("よみがな・言葉で検索")).textFieldStyle(.plain)
-                    if !query.isEmpty {
-                        Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
-                            .buttonStyle(.borderless)
-                    }
-                }
-                .padding(.horizontal, 10).padding(.vertical, 6)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.06)))
-                Text(query.isEmpty ? "\(words.count)語" : "\(shownWords.count) / \(words.count)語")
-                    .font(.caption).foregroundStyle(.secondary).monospacedDigit()
-                Button {
-                    // 追加した行が見えるよう、検索を外して先頭に入れる（並べ替えは保存して開き直したとき）。
-                    query = ""
-                    words.insert(WordRow(reading: "", word: ""), at: 0)
-                } label: { Label("語を追加", systemImage: "plus") }
-            }
-            Card("よみがな → 言葉（よみがな順）", footer: "よみがなで聞き取れた語を、言葉に置き換えます。読みが少し崩れていても、近ければ直します。音声入力のあとに手で直した語も、登録するとここに入ります。") {
-                if shownWords.isEmpty {
-                    Text(words.isEmpty ? "まだ語がありません" : "「\(query)」を含む語はありません").foregroundStyle(.secondary)
-                }
-                ForEach(shownWords) { r in
-                    HStack {
-                        TextField("よみがな", text: row(r.id).reading, prompt: Text("さーびすなう")).textFieldStyle(.roundedBorder)
-                        Image(systemName: "arrow.right").foregroundStyle(.secondary)
-                        TextField("言葉", text: row(r.id).word, prompt: Text("ServiceNow")).textFieldStyle(.roundedBorder)
-                        Button { words.removeAll { $0.id == r.id } } label: { Image(systemName: "trash").foregroundStyle(.red) }
-                            .buttonStyle(.borderless)
-                    }
-                }
-            }
-        }
-    }
-
     private var advanced: some View {
         VStack(alignment: .leading, spacing: 28) {
             Card("デバッグ", footer: "デバッグモードがオンのあいだ、音声入力の音声（recordings フォルダ）と、認識した文・整えた文・LLM の答え（debug.log）を、この Mac の中だけに残します。不具合を調べるためのもので、外には送りません。") {
@@ -432,23 +391,95 @@ private struct SettingsView: View {
             && Set(settings.normalHotKey.modifiers.map { $0.lowercased() }) == Set(settings.emailHotKey.modifiers.map { $0.lowercased() })
     }
 
-    /// 検索に合う語。よみがなはひらがな・カタカナを区別せず、言葉は大文字・小文字を区別しない。
-    /// 入れたばかりの空の行は、検索中でも出す。
-    private var shownWords: [WordRow] {
-        let q = query.trimmingCharacters(in: .whitespaces)
-        guard !q.isEmpty else { return words }
-        let kana = Kana.hiragana(q)
-        return words.filter { r in
-            (r.reading.isEmpty && r.word.isEmpty)
-                || Kana.hiragana(r.reading).localizedCaseInsensitiveContains(kana)
-                || r.word.localizedCaseInsensitiveContains(q)
+    private var dictionary: PostProcessor.Dictionary { DictionaryEditor.dictionary(from: words) }
+}
+
+/// 設定画面の辞書：よみがな → 言葉の一覧（よみがな順）と、検索・追加・削除。
+private struct DictionaryEditor: View {
+    struct Entry: Identifiable { let id = UUID(); var reading: String; var word: String }
+
+    @Binding var entries: [Entry]
+    /// よみがな・言葉のどちらかに含まれる語だけを出す。
+    @State private var query = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 28) {
+            HStack(spacing: 12) {
+                searchField
+                Text(query.isEmpty ? "\(entries.count)語" : "\(shown.count) / \(entries.count)語")
+                    .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                Button {
+                    // 追加した行が見えるよう、検索を外して先頭に入れる（並べ替えは保存して開き直したとき）。
+                    query = ""
+                    entries.insert(Entry(reading: "", word: ""), at: 0)
+                } label: { Label("語を追加", systemImage: "plus") }
+            }
+            Card("よみがな → 言葉（よみがな順）", footer: "よみがなで聞き取れた語を、言葉に置き換えます。読みが少し崩れていても、近ければ直します。音声入力のあとに手で直した語も、登録するとここに入ります。") {
+                if shown.isEmpty {
+                    Text(entries.isEmpty ? "まだ語がありません" : "「\(query)」を含む語はありません").foregroundStyle(.secondary)
+                }
+                ForEach(shown) { e in
+                    HStack {
+                        TextField("よみがな", text: binding(e.id).reading, prompt: Text("さーびすなう")).textFieldStyle(.roundedBorder)
+                        Image(systemName: "arrow.right").foregroundStyle(.secondary)
+                        TextField("言葉", text: binding(e.id).word, prompt: Text("ServiceNow")).textFieldStyle(.roundedBorder)
+                        Button { entries.removeAll { $0.id == e.id } } label: { Image(systemName: "trash").foregroundStyle(.red) }
+                            .buttonStyle(.borderless)
+                    }
+                }
+            }
         }
     }
 
-    /// 行を id で引く（検索で絞った一覧から、元の words を書き換えるため）。
-    private func row(_ id: UUID) -> Binding<WordRow> {
-        Binding(get: { words.first { $0.id == id } ?? WordRow(reading: "", word: "") },
-                set: { v in if let i = words.firstIndex(where: { $0.id == id }) { words[i] = v } })
+    private var searchField: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField("検索", text: $query, prompt: Text("よみがな・言葉で検索")).textFieldStyle(.plain)
+            if !query.isEmpty {
+                Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                    .buttonStyle(.borderless)
+            }
+        }
+        .padding(.horizontal, 10).padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.06)))
+    }
+
+    /// 検索に合う語。よみがなはひらがな・カタカナを区別せず、言葉は大文字・小文字を区別しない。
+    /// 入れたばかりの空の行は、検索中でも出す。
+    private var shown: [Entry] {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return entries }
+        let kana = Kana.hiragana(q)
+        return entries.filter { e in
+            (e.reading.isEmpty && e.word.isEmpty)
+                || Kana.hiragana(e.reading).localizedCaseInsensitiveContains(kana)
+                || e.word.localizedCaseInsensitiveContains(q)
+        }
+    }
+
+    /// 行を id で引く（検索で絞った一覧から、元の entries を書き換えるため）。
+    private func binding(_ id: UUID) -> Binding<Entry> {
+        Binding(get: { entries.first { $0.id == id } ?? Entry(reading: "", word: "") },
+                set: { v in if let i = entries.firstIndex(where: { $0.id == id }) { entries[i] = v } })
+    }
+
+    /// dictionary.json の語 → 一覧の行（よみがな順）。
+    static func entries(from d: PostProcessor.Dictionary) -> [Entry] {
+        sortedByReading(d.words).map { Entry(reading: $0.reading, word: $0.word) }
+    }
+
+    /// 一覧の行 → 保存する語（よみがなはひらがなに、空の行と重複は除き、よみがな順）。
+    static func dictionary(from entries: [Entry]) -> PostProcessor.Dictionary {
+        var d = PostProcessor.Dictionary()
+        var seen = Set<PostProcessor.Dictionary.Word>()
+        for e in entries {
+            let reading = Kana.hiragana(e.reading.trimmingCharacters(in: .whitespaces))
+            let word = e.word.trimmingCharacters(in: .whitespaces)
+            let w = PostProcessor.Dictionary.Word(reading: reading, word: word)
+            if !reading.isEmpty && !word.isEmpty && seen.insert(w).inserted { d.words.append(w) }
+        }
+        d.words = sortedByReading(d.words)
+        return d
     }
 
     /// よみがなの昇順（同じよみがなは言葉の順）。
@@ -459,20 +490,6 @@ private struct SettingsView: View {
             if r != .orderedSame { return r == .orderedAscending }
             return $0.word.compare($1.word, options: .caseInsensitive, locale: ja) == .orderedAscending
         }
-    }
-
-    private var dictionary: PostProcessor.Dictionary {
-        var d = PostProcessor.Dictionary()
-        var seen = Set<PostProcessor.Dictionary.Word>()
-        for r in words {
-            let reading = Kana.hiragana(r.reading.trimmingCharacters(in: .whitespaces))
-            let word = r.word.trimmingCharacters(in: .whitespaces)
-            let w = PostProcessor.Dictionary.Word(reading: reading, word: word)
-            if !reading.isEmpty && !word.isEmpty && seen.insert(w).inserted { d.words.append(w) }
-        }
-        // dictionary.json にも、よみがな順で書く。
-        d.words = Self.sortedByReading(d.words)
-        return d
     }
 }
 
