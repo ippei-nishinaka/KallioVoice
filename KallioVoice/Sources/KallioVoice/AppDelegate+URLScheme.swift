@@ -27,6 +27,8 @@ extension AppDelegate {
                 }
                 rebuildMenu()
             case "settings":
+                // pane=general|recognition|model|email|dictionary|advanced：最初に開く項目（開発用）
+                settingsWindow.initialPane = comps?.queryItems?.first(where: { $0.name == "pane" })?.value
                 openSettingsWindow()
             case "setasr":
                 // 開発用：認識の方式を一時的に切り替える（settings.json には書かない）。

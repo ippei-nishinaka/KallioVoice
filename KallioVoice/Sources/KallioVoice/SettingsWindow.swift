@@ -11,10 +11,13 @@ final class SettingsWindow {
     var onSave: (() -> Void)?
     /// ショートカットを記録している間 true（AppDelegate が今のホットキーを止める）。
     var onRecordingShortcut: ((Bool) -> Void)?
+    /// 最初に開く項目（Pane の rawValue。開発用の URL から）。
+    var initialPane: String?
 
     func show() {
         let view = SettingsView(settings: Settings.load(), dictionary: PostProcessor.loadDictionary(),
                                 devices: AudioDevices.inputDevices().map(\.name), models: LlamaModel.available(),
+                                pane: initialPane.flatMap(Pane.init(rawValue:)) ?? .general,
                                 onRecording: { [weak self] on in self?.onRecordingShortcut?(on) }) { [weak self] s, d in
             s.save()
             Self.saveDictionary(d)
@@ -24,9 +27,11 @@ final class SettingsWindow {
         } onCancel: { [weak self] in
             self?.window?.close()
         }
-        let w = window ?? NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 640),
-                                   styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        let w = window ?? NSWindow(contentRect: NSRect(x: 0, y: 0, width: 880, height: 660),
+                                   styleMask: [.titled, .closable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         w.title = "KallioVoice の設定"
+        w.titlebarAppearsTransparent = true
+        w.titleVisibility = .hidden
         w.isReleasedWhenClosed = false
         w.contentView = NSHostingView(rootView: view)
         if window == nil { w.center() }
@@ -43,23 +48,126 @@ final class SettingsWindow {
     }
 }
 
+/// 設定画面の項目（左の一覧）。
+private enum Pane: String, CaseIterable, Identifiable {
+    case general, recognition, model, email, dictionary, advanced
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .general: "一般"
+        case .recognition: "認識と仕上げ"
+        case .model: "モデル"
+        case .email: "メール返信"
+        case .dictionary: "辞書"
+        case .advanced: "高度な設定"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .general: "gearshape.fill"
+        case .recognition: "waveform"
+        case .model: "cpu"
+        case .email: "envelope.fill"
+        case .dictionary: "character.book.closed.fill"
+        case .advanced: "wrench.and.screwdriver.fill"
+        }
+    }
+    var color: Color {
+        switch self {
+        case .general: .gray
+        case .recognition: .blue
+        case .model: .purple
+        case .email: .orange
+        case .dictionary: .green
+        case .advanced: .red
+        }
+    }
+}
+
+/// 色の付いた角の丸い四角に白いアイコン（左の一覧と見出しで使う）。
+private struct PaneIcon: View {
+    let pane: Pane
+    var size: CGFloat = 28
+    var body: some View {
+        RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
+            .fill(pane.color.gradient)
+            .frame(width: size, height: size)
+            .overlay(Image(systemName: pane.symbol).font(.system(size: size * 0.5, weight: .semibold)).foregroundStyle(.white))
+    }
+}
+
+/// 見出しの下の、角の丸いまとまり（行のあいだに区切り線）。
+private struct Card<Content: View>: View {
+    let title: String?
+    let footer: String?
+    @ViewBuilder let content: Content
+    init(_ title: String? = nil, footer: String? = nil, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.footer = footer
+        self.content = content()
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let title { Text(title).font(.headline) }
+            VStack(alignment: .leading, spacing: 0) {
+                _VariadicView.Tree(DividedLayout()) { content }
+            }
+            .padding(.horizontal, 18)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.primary.opacity(0.045)))
+            if let footer { Text(footer).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+        }
+    }
+}
+
+/// Card の中の行のあいだに区切り線を入れる。
+private struct DividedLayout: _VariadicView_MultiViewRoot {
+    func body(children: _VariadicView.Children) -> some View {
+        let last = children.last?.id
+        ForEach(children) { child in
+            child.padding(.vertical, 12)
+            if child.id != last { Divider() }
+        }
+    }
+}
+
+/// 行：左に名前（と説明）、右に操作。
+private struct Row<Control: View>: View {
+    let title: String
+    var detail: String? = nil
+    @ViewBuilder let control: Control
+    var body: some View {
+        HStack(alignment: .center, spacing: 16) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                if let detail { Text(detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+            }
+            Spacer(minLength: 12)
+            control
+        }
+    }
+}
+
 private struct SettingsView: View {
     @State var settings: Settings
-    @State private var words: [Row]
+    @State private var words: [WordRow]
     let devices: [String]
     let models: [String]
     let onRecording: (Bool) -> Void
     let onSave: (Settings, PostProcessor.Dictionary) -> Void
     let onCancel: () -> Void
 
-    struct Row: Identifiable { let id = UUID(); var reading: String; var word: String }
+    struct WordRow: Identifiable { let id = UUID(); var reading: String; var word: String }
+    @State private var pane: Pane = .general
     @State private var confirmClear = false
+    @State private var confirmReset = false
     @State private var clearedMessage: String?
 
-    init(settings: Settings, dictionary: PostProcessor.Dictionary, devices: [String], models: [String], onRecording: @escaping (Bool) -> Void,
+    init(settings: Settings, dictionary: PostProcessor.Dictionary, devices: [String], models: [String], pane: Pane = .general,
+         onRecording: @escaping (Bool) -> Void,
          onSave: @escaping (Settings, PostProcessor.Dictionary) -> Void, onCancel: @escaping () -> Void) {
         _settings = State(initialValue: settings)
-        _words = State(initialValue: dictionary.words.map { Row(reading: $0.reading, word: $0.word) })
+        _words = State(initialValue: dictionary.words.map { WordRow(reading: $0.reading, word: $0.word) })
+        _pane = State(initialValue: pane)
         self.devices = devices
         self.models = models
         self.onRecording = onRecording
@@ -68,60 +176,147 @@ private struct SettingsView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            Form {
-                Section {
-                    ShortcutRecorder(title: "音声入力の開始・停止", spec: $settings.normalHotKey, onRecording: onRecording)
-                    ShortcutRecorder(title: "メール・チャット返信", spec: $settings.emailHotKey, onRecording: onRecording)
+        HStack(spacing: 0) {
+            sidebar
+            Divider()
+            VStack(spacing: 0) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 28) {
+                        HStack(spacing: 14) {
+                            PaneIcon(pane: pane, size: 40)
+                            Text(pane.title).font(.system(size: 26, weight: .bold))
+                        }
+                        .padding(.top, 8)
+                        content
+                    }
+                    .padding(.horizontal, 32)
+                    .padding(.vertical, 28)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Divider()
+                HStack {
                     if sameShortcut {
-                        Text("2つのショートカットが同じです。別のキーにしてください。").font(.caption).foregroundStyle(.red)
+                        Text("2つのショートカットが同じです").font(.caption).foregroundStyle(.red)
                     }
-                } header: {
-                    Text("ショートカット")
-                } footer: {
-                    Text("「変更…」を押してから、使いたいキーを押します。右Command のような修飾キー1つだけ（他のキーを挟まずに押して離す）、Shift を押しながら右Command のような修飾キーの組み合わせ、Option＋Space のような組み合わせを使えます。Esc でやめます。メール・チャット返信は、選んでいる文（メールやチャットのやり取り）と話した要点から返信文を作ります。")
-                        .font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("キャンセル", action: onCancel).keyboardShortcut(.cancelAction)
+                    Button("保存") { onSave(settings, dictionary) }.keyboardShortcut(.defaultAction).disabled(sameShortcut)
                 }
-                Section {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("名乗り")
-                        TextEditor(text: $settings.emailIntro)
-                            .font(.body)
-                            .frame(minHeight: 50)
-                            .overlay(alignment: .topLeading) { Placeholder(show: settings.emailIntro.isEmpty, text: "例：株式会社〇〇の山田です。") }
-                            .overlay(RoundedRectangle(cornerRadius: 4).stroke(.quaternary))
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
+            }
+            .background(Color(nsColor: .windowBackgroundColor))
+        }
+        .frame(minWidth: 820, minHeight: 600)
+        .confirmationDialog("ログと録音を消しますか？", isPresented: $confirmClear) {
+            Button("消す", role: .destructive) {
+                let n = LogFiles.clear()
+                AppLog.write("ログと録音を消した（\(n)ファイル）")
+                clearedMessage = "\(n)個のファイルを消しました"
+            }
+        } message: {
+            Text("app.log・debug.log・latency.jsonl・test.log と、デバッグモードで残した録音を消します。元には戻せません。")
+        }
+        .confirmationDialog("設定をデフォルトに戻しますか？", isPresented: $confirmReset) {
+            Button("デフォルトに戻す", role: .destructive) { settings = Settings() }
+        } message: {
+            Text("ショートカット・マイク・モデル・名乗りと署名などを初めの値に戻します（辞書はそのまま）。「保存」を押すまでは反映しません。")
+        }
+    }
+
+    // MARK: - 左の一覧
+
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(Pane.allCases) { p in
+                Button { pane = p } label: {
+                    HStack(spacing: 12) {
+                        PaneIcon(pane: p)
+                        Text(p.title).font(.system(size: 15)).foregroundStyle(pane == p ? .white : .primary)
+                        Spacer()
                     }
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("署名")
-                        TextEditor(text: $settings.emailSignature)
-                            .font(.body)
-                            .frame(minHeight: 90)
-                            .overlay(alignment: .topLeading) {
-                                Placeholder(show: settings.emailSignature.isEmpty,
-                                            text: "例：\n――――――――――\n山田 太郎\n株式会社〇〇 営業部\nyamada@example.com\n03-0000-0000")
-                            }
-                            .overlay(RoundedRectangle(cornerRadius: 4).stroke(.quaternary))
-                    }
-                } header: {
-                    Text("メール返信")
-                } footer: {
-                    Text("名乗り（例：株式会社〇〇の山田です。）は、返信文の冒頭の挨拶（お世話になっております。）の直後に入ります。署名は、返信文の最後にそのまま付けます（LLM には書かせません）。チャット返信には付けません。空にすると入れません。")
-                        .font(.caption).foregroundStyle(.secondary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(pane == p ? Color.accentColor : .clear))
+                    .contentShape(Rectangle())
                 }
-                Section("一般") {
-                    Toggle("Mac にログインしたときに自動で起動する", isOn: $settings.launchAtLogin)
+                .buttonStyle(.plain)
+            }
+            Spacer()
+            Button { confirmReset = true } label: {
+                Label("デフォルトに戻す", systemImage: "arrow.counterclockwise").foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 10)
+            .padding(.bottom, 6)
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 44)
+        .padding(.bottom, 14)
+        .frame(width: 230)
+        .background(Color.primary.opacity(0.06))
+    }
+
+    // MARK: - 右の中身
+
+    @ViewBuilder private var content: some View {
+        switch pane {
+        case .general: general
+        case .recognition: recognition
+        case .model: model
+        case .email: email
+        case .dictionary: dictionaryPane
+        case .advanced: advanced
+        }
+    }
+
+    private var general: some View {
+        VStack(alignment: .leading, spacing: 28) {
+            Card("起動") {
+                Row(title: "Mac にログインしたときに KallioVoice を自動で起動する") {
+                    Toggle("", isOn: $settings.launchAtLogin).toggleStyle(.switch).labelsHidden()
                 }
-                Section("マイク") {
-                    Picker("マイク", selection: $settings.inputDevice) {
+            }
+            Card("ショートカット", footer: "欄をクリックしてキーを押すと変更できます。右Command のような修飾キー1つだけ（押して離す）、Shift を押しながら右Command のような組み合わせ、Option＋Space のような組み合わせを使えます。Esc でやめます。録音中は Enter で確定、Esc でキャンセルします。") {
+                ShortcutRecorder(title: "音声入力の開始・停止", spec: $settings.normalHotKey, onRecording: onRecording)
+                ShortcutRecorder(title: "メール・チャット返信", spec: $settings.emailHotKey, onRecording: onRecording)
+            }
+            Card("マイク") {
+                Row(title: "使うマイク") {
+                    Picker("", selection: $settings.inputDevice) {
                         Text("システムの既定").tag("")
                         ForEach(devices, id: \.self) { Text($0).tag($0) }
                         if !settings.inputDevice.isEmpty && !devices.contains(settings.inputDevice) {
                             Text("\(settings.inputDevice)（見つからない）").tag(settings.inputDevice)
                         }
                     }
+                    .labelsHidden().frame(width: 260)
                 }
-                Section {
-                    Picker("清書に使うモデル", selection: $settings.llmModel) {
+            }
+        }
+    }
+
+    private var recognition: some View {
+        VStack(alignment: .leading, spacing: 28) {
+            Card("仕上げ") {
+                Row(title: "言い直しを清書する", detail: "「いや」「じゃなくて」などの言い直しを、決まりごとで直し、直せないときだけ端末内の LLM を使います。") {
+                    Toggle("", isOn: $settings.refineCorrections).toggleStyle(.switch).labelsHidden()
+                }
+                Row(title: "画面の言葉に表記をそろえる", detail: "英字語や固有名詞など、読みが同じか近い語を、画面に出ている書き方に直します。") {
+                    Toggle("", isOn: $settings.screenTerms).toggleStyle(.switch).labelsHidden()
+                }
+                Row(title: "画面の文字を OCR で補う", detail: "アクセシビリティで読めない文字（Office の本文など）を、画面収録の許可があれば読みます。") {
+                    Toggle("", isOn: $settings.screenOCR).toggleStyle(.switch).labelsHidden()
+                }
+            }
+        }
+    }
+
+    private var model: some View {
+        VStack(alignment: .leading, spacing: 28) {
+            Card("清書と返信に使うモデル", footer: "モデルのファイル（.gguf）を Models フォルダに置くと選べます。すべて端末内で動きます。.gguf は言い直しの語が聞こえたときに読み込み、しばらく使わなければ外してメモリを返します（外している間は Apple のモデルを使います）。中国系のモデル（Qwen など）は使えない設定にしています。") {
+                Row(title: "モデル") {
+                    Picker("", selection: $settings.llmModel) {
                         Text("Apple（端末内の Foundation Models）").tag("")
                         ForEach(models, id: \.self) { m in
                             if LlamaModel.isExcluded(m) { Text("\(m)（使わない設定のモデル）").tag(m).disabled(true) }
@@ -131,70 +326,83 @@ private struct SettingsView: View {
                             Text("\(settings.llmModel)（見つからない）").tag(settings.llmModel)
                         }
                     }
-                    Button("Models フォルダを開く") {
+                    .labelsHidden().frame(width: 320)
+                }
+                Row(title: "使わなければ外すまでの時間") {
+                    Picker("", selection: $settings.llmIdleUnloadMinutes) {
+                        Text("5分").tag(5); Text("10分").tag(10); Text("30分").tag(30); Text("外さない").tag(0)
+                    }
+                    .labelsHidden().frame(width: 140)
+                }
+                Row(title: "Models フォルダ") {
+                    Button("開く") {
                         try? FileManager.default.createDirectory(at: LlamaModel.directory, withIntermediateDirectories: true)
                         NSWorkspace.shared.open(LlamaModel.directory)
                     }
-                } header: {
-                    Text("モデル")
-                } footer: {
-                    Text("言い直しの清書に使うモデルです。モデルのファイル（.gguf）を Models フォルダに置くと、ここで選べます。すべて端末内で動きます。大きいモデルほど清書は賢くなりますが、遅くなりメモリを使います。中国系のモデル（Qwen など）は使えない設定にしています。")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                Section("仕上げ") {
-                    Toggle("言い直しを清書する（「いや」「じゃなくて」などがあるときだけ、端末内の LLM を使う）", isOn: $settings.refineCorrections)
-                    Toggle("画面の言葉に表記をそろえる（英字語・固有名詞など。読みが同じか近い語を、画面に出ている書き方に直す）", isOn: $settings.screenTerms)
-                }
-                Section {
-                    ForEach($words) { $r in
-                        HStack {
-                            TextField("よみがな", text: $r.reading, prompt: Text("さーびすなう"))
-                            Image(systemName: "arrow.right").foregroundStyle(.secondary)
-                            TextField("言葉", text: $r.word, prompt: Text("ServiceNow"))
-                            Button { words.removeAll { $0.id == r.id } } label: { Image(systemName: "minus.circle") }
-                                .buttonStyle(.borderless)
-                        }
-                    }
-                    Button("語を追加") { words.append(Row(reading: "", word: "")) }
-                } header: {
-                    Text("辞書")
-                } footer: {
-                    Text("よみがなで聞き取れた語を、言葉に置き換えます。読みが少し崩れていても、近ければ直します。音声入力のあとに手で直した語も、登録するとここに入ります。")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                Section {
-                    Toggle("デバッグモード（音声と詳細なログを残す）", isOn: $settings.debugMode)
-                    HStack {
-                        Button("ログと録音を消す…") { confirmClear = true }
-                        Button("フォルダを開く") { NSWorkspace.shared.open(Settings.directory) }
-                        if let clearedMessage { Text(clearedMessage).font(.caption).foregroundStyle(.secondary) }
-                    }
-                } header: {
-                    Text("高度な設定")
-                } footer: {
-                    Text("デバッグモードがオンのあいだ、音声入力の音声（recordings フォルダ）と、認識した文・整えた文・LLM の答え（debug.log）を、この Mac の中だけに残します。不具合を調べるためのもので、外には送りません。「ログと録音を消す」は app.log・debug.log・latency.jsonl・test.log と録音を消します（テスト用の正解付きの録音は残します）。")
-                        .font(.caption).foregroundStyle(.secondary)
                 }
             }
-            .formStyle(.grouped)
-            .confirmationDialog("ログと録音を消しますか？", isPresented: $confirmClear) {
-                Button("消す", role: .destructive) {
-                    let n = LogFiles.clear()
-                    AppLog.write("ログと録音を消した（\(n)ファイル）")
-                    clearedMessage = "\(n)個のファイルを消しました"
-                }
-            } message: {
-                Text("app.log・debug.log・latency.jsonl・test.log と、デバッグモードで残した録音を消します。元には戻せません。")
-            }
-            Divider()
-            HStack {
-                Spacer()
-                Button("キャンセル", action: onCancel).keyboardShortcut(.cancelAction)
-                Button("保存") { onSave(settings, dictionary) }.keyboardShortcut(.defaultAction).disabled(sameShortcut)
-            }
-            .padding(12)
         }
-        .frame(minWidth: 520, minHeight: 560)
+    }
+
+    private var email: some View {
+        VStack(alignment: .leading, spacing: 28) {
+            Card("名乗りと署名", footer: "名乗りは、返信文の冒頭の挨拶（お世話になっております。）の直後に入ります。署名は、返信文の最後にそのまま付けます（LLM には書かせません）。チャット返信には付けません。空にすると入れません。") {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("名乗り")
+                    editor($settings.emailIntro, height: 54, placeholder: "例：株式会社〇〇の山田です。")
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("署名")
+                    editor($settings.emailSignature, height: 120,
+                           placeholder: "例：\n――――――――――\n山田 太郎\n株式会社〇〇 営業部\nyamada@example.com\n03-0000-0000")
+                }
+            }
+        }
+    }
+
+    private func editor(_ text: Binding<String>, height: CGFloat, placeholder: String) -> some View {
+        TextEditor(text: text)
+            .font(.body)
+            .scrollContentBackground(.hidden)
+            .padding(6)
+            .frame(height: height)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .textBackgroundColor)))
+            .overlay(alignment: .topLeading) { Placeholder(show: text.wrappedValue.isEmpty, text: placeholder).padding(6) }
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(.quaternary))
+    }
+
+    private var dictionaryPane: some View {
+        VStack(alignment: .leading, spacing: 28) {
+            Card("よみがな → 言葉", footer: "よみがなで聞き取れた語を、言葉に置き換えます。読みが少し崩れていても、近ければ直します。音声入力のあとに手で直した語も、登録するとここに入ります。") {
+                ForEach($words) { $r in
+                    HStack {
+                        TextField("よみがな", text: $r.reading, prompt: Text("さーびすなう")).textFieldStyle(.roundedBorder)
+                        Image(systemName: "arrow.right").foregroundStyle(.secondary)
+                        TextField("言葉", text: $r.word, prompt: Text("ServiceNow")).textFieldStyle(.roundedBorder)
+                        Button { words.removeAll { $0.id == r.id } } label: { Image(systemName: "trash").foregroundStyle(.red) }
+                            .buttonStyle(.borderless)
+                    }
+                }
+                Button { words.append(WordRow(reading: "", word: "")) } label: { Label("語を追加", systemImage: "plus") }
+                    .buttonStyle(.borderless)
+            }
+        }
+    }
+
+    private var advanced: some View {
+        VStack(alignment: .leading, spacing: 28) {
+            Card("デバッグ", footer: "デバッグモードがオンのあいだ、音声入力の音声（recordings フォルダ）と、認識した文・整えた文・LLM の答え（debug.log）を、この Mac の中だけに残します。不具合を調べるためのもので、外には送りません。") {
+                Row(title: "デバッグモード（音声と詳細なログを残す）") {
+                    Toggle("", isOn: $settings.debugMode).toggleStyle(.switch).labelsHidden()
+                }
+                Row(title: "ログと録音", detail: clearedMessage ?? "app.log・debug.log・latency.jsonl・test.log と録音を消します（テスト用の正解付きの録音は残します）。") {
+                    HStack {
+                        Button("フォルダを開く") { NSWorkspace.shared.open(Settings.directory) }
+                        Button("消す…", role: .destructive) { confirmClear = true }
+                    }
+                }
+            }
+        }
     }
 
     private var sameShortcut: Bool {
@@ -228,14 +436,32 @@ private struct ShortcutRecorder: View {
     @State private var pendingOthers: [String] = []
 
     var body: some View {
-        LabeledContent(title) {
-            HStack {
-                Text(recording ? "キーを押してください…" : Self.name(spec))
-                    .foregroundStyle(recording ? .secondary : .primary)
-                Button(recording ? "やめる" : "変更…") { recording ? stop() : start() }
+        HStack {
+            Text(title)
+            Spacer()
+            Button { recording ? stop() : start() } label: {
+                Text(recording ? "キーを押してください…" : Self.symbols(spec))
+                    .font(.system(size: recording ? 13 : 17, weight: .medium))
+                    .foregroundStyle(recording ? Color.accentColor : .primary)
+                    .frame(width: 260, height: 34)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(nsColor: .textBackgroundColor)))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .stroke(recording ? Color.accentColor : Color.primary.opacity(0.15), lineWidth: recording ? 2 : 1))
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
         }
         .onDisappear { stop() }
+    }
+
+    /// 欄に出す記号（「右⌘」「⇧ 右⌘」「⌥ Space」）。
+    static func symbols(_ spec: HotKeySpec) -> String {
+        let mod = ["control": "⌃", "ctrl": "⌃", "option": "⌥", "opt": "⌥", "alt": "⌥", "shift": "⇧", "command": "⌘", "cmd": "⌘"]
+        var key = spec.key.lowercased()
+        var side = ""
+        if key.hasPrefix("right") { side = "右"; key.removeFirst(5) } else if key.hasPrefix("left") { side = "左"; key.removeFirst(4) }
+        let keyName = mod[key].map { side + $0 } ?? (key.count == 1 ? key.uppercased() : key.capitalized)
+        return (spec.modifiers.map { mod[$0.lowercased()] ?? $0 } + [keyName]).joined(separator: " ")
     }
 
     private func start() {
