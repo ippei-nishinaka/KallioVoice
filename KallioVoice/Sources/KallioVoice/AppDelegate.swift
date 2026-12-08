@@ -54,6 +54,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// 録音中に確定した区間を、整形済みで順に貯める。
     var processed: [String] = []
     var processedText: String { processed.joined() }
+    /// 録音中に Delete で消した文字（認識の文が書き換わっても同じところを消したままにする）。
+    var deletes = DeleteTracker()
+    /// HUD に出している文のうち、確定した部分の文字数（その後ろが途中経過）。
+    var previewSplit = 0
+    /// Delete を押し続けたときの繰り返し。
+    var deleteRepeat: Timer?
     typealias RefineTask = Task<(String?, LLMRefiner.Outcome), Never>
     /// 言い直しを含む文の清書。録音中から始めておき、停止時に同じ文があれば結果を使う。
     var refining: [String: RefineTask] = [:]
@@ -153,6 +159,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         case .enter, .keypadEnter:
             if phase == .down { stop() }
+        case .delete:
+            // 押した瞬間に1文字消し、押し続けたら繰り返す（キーの自動の繰り返しが届いても、繰り返し中は無視する）。
+            if phase == .down, deleteRepeat == nil {
+                deleteOne()
+                deleteRepeat = Timer.scheduledTimer(withTimeInterval: 0.45, repeats: false) { [weak self] _ in
+                    onMain {
+                        guard let self, self.deleteRepeat != nil else { return }
+                        self.deleteRepeat = Timer.scheduledTimer(withTimeInterval: 0.06, repeats: true) { [weak self] _ in
+                            onMain { self?.deleteOne() }
+                        }
+                    }
+                }
+            } else if phase == .up {
+                stopDeleteRepeat()
+            }
         case .normal, .email:
             let mode: Mode = action == .email ? .email : .normal
             switch (settings.activation, phase) {
@@ -196,6 +217,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         previewNewlineUpdates = 0
         previewOverlaps = 0
         processed = []
+        deletes.reset()
+        previewSplit = 0
         cancelRefining()
         latency.begin()
         startScreenTerms(testScreen: testScreen)
@@ -204,7 +227,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                  devices: AudioDevices.inputDevices().map(\.name))
         if testFile == nil { playSound(start: true) }
         // テスト音声のときは Enter・Esc を奪わない（ほかのアプリで押した Enter でテストが止まっていた）。
-        if testFile == nil { hotkeys.setEscapeEnabled(true) }
+        if testFile == nil { hotkeys.setEscapeEnabled(true, delete: true) }
         updateIcon()
 
         startTask = Task {
@@ -225,7 +248,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     // 調べ用：途中経過の頭（句読点・空白・改行を除いた6文字）が、確定済みの文の中にあれば「重なり」と数える。
                     let head = String(volatile.filter { !"、。！？ 　\n".contains($0) }.prefix(6))
                     if head.count >= 6, processedText.filter({ !"、。！？ 　\n".contains($0) }).contains(head) { previewOverlaps += 1 }
-                    hud.update(TranscriptUpdate(finalized: shown?[0] ?? processedText, volatile: shown?[1] ?? volatile))
+                    // Delete で消した文字を除いて出す。
+                    let fin = Array(shown?[0] ?? processedText), vol = Array(shown?[1] ?? volatile)
+                    deletes.update(fin + vol)
+                    previewSplit = fin.count
+                    showPreview()
                 }
                 latency.mark(.audioStarted)
                 if let testFile {
@@ -258,6 +285,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if testFile == nil { playSound(start: false) }
         state = .finishing
         hotkeys.setEscapeEnabled(false)
+        stopDeleteRepeat()
         hud.showFinishing()
         updateIcon()
 
@@ -302,9 +330,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             var signature: String?
             let refinerForTest = refiner
             // 言い直しは、まず決まりごとで直す（直せた文は LLM に回さない）。直せなかった文だけ LLM へ。
-            var baseText = processedText
+            // 録音中に Delete で消した文字を、確定した文からも消す（正確な認識・画面の語で書き換わった文に印を移して）。
+            deletes.update(processedText)
+            let edited = deletes.hasDeletions ? deletes.apply() : processedText
+            if deletes.presses > 0 { AppLog.write("Delete で消した \(deletes.presses)文字（貼る文で消えた \(processedText.count - edited.count)文字）") }
+            var baseText = edited
             var ruleFixes = 0
-            if settings.refineCorrections, let (fixed, fixes) = RuleCorrector.correct(processedText) {
+            if settings.refineCorrections, let (fixed, fixes) = RuleCorrector.correct(edited) {
                 baseText = fixed
                 ruleFixes = fixes.count
                 AppLog.write("言い直しを決まりごとで直した \(fixes.count)か所（前の文 \(fixes.filter(\.farBack).count)）")
@@ -441,10 +473,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    /// 録音中に Delete：HUD に見えている最後の1文字を消す。
+    func deleteOne() {
+        guard case .recording = state else { stopDeleteRepeat(); return }
+        if deletes.deleteLast() { showPreview() } else { stopDeleteRepeat() }
+    }
+
+    func stopDeleteRepeat() {
+        deleteRepeat?.invalidate()
+        deleteRepeat = nil
+    }
+
+    func showPreview() {
+        hud.update(TranscriptUpdate(finalized: deletes.apply(0..<previewSplit),
+                                    volatile: deletes.apply(previewSplit..<deletes.raw.count)))
+    }
+
     func cancel() {
         guard case .recording = state else { return }
         state = .finishing
         hotkeys.setEscapeEnabled(false)
+        stopDeleteRepeat()
         Task {
             _ = await startTask?.value
             audio.stop()

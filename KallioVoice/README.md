@@ -48,6 +48,7 @@ open build/KallioVoice.app
 | 音声入力の開始・停止 | 右Command をタップ（トグル） |
 | メール・チャット返信 | Shift を押しながら右Command |
 | 録音を終えて貼り付け | Enter（もう一度ショートカットでも可） |
+| 認識した文を1文字消す（録音中。押し続けると続けて消す） | Delete |
 | キャンセル | Esc |
 
 ショートカットは メニューバーの KallioVoice ›「設定…」で変えられる。押している間だけ録音する方式（ホールド）にもできる（settings.json の `activation`）。
@@ -92,7 +93,7 @@ open build/KallioVoice.app
 ## 開発
 
 ```bash
-./scripts/test-phonetic.sh   # 照合・言い直し・改行・安全策の単体テスト
+./scripts/test-phonetic.sh   # 照合・言い直し・改行・安全策・Delete の単体テスト
 open -g "kalliovoice://testfile?path=/abs/TestAudio/k11.aiff&screen=/abs/TestAudio/screen.txt"   # 音声ファイルを流して試す
 open -g "kalliovoice://testfile?mode=email&path=/abs/要点.aiff&reply=/abs/メール.txt"          # 返信を試す（kind=chat でチャット）
 ```

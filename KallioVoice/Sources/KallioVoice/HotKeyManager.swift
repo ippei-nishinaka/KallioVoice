@@ -8,7 +8,7 @@ import Foundation
 ///   他のキーと一緒に押されたとき（右Command+C など）は反応しない。
 @MainActor
 final class HotKeyManager {
-    enum Action: UInt32 { case normal = 1, email = 2, escape = 3, enter = 4, keypadEnter = 5 }
+    enum Action: UInt32 { case normal = 1, email = 2, escape = 3, enter = 4, keypadEnter = 5, delete = 6 }
 
     enum Phase {
         case down         // 押した
@@ -81,14 +81,15 @@ final class HotKeyManager {
         updateMonitors()
     }
 
-    /// 録音中だけ Esc（キャンセル）と Enter（録音終了）を奪う。
-    func setEscapeEnabled(_ on: Bool) {
+    /// 録音中だけ Esc（キャンセル）と Enter（録音終了）を奪う。delete: Delete（認識した文を1文字消す）も奪う。
+    func setEscapeEnabled(_ on: Bool, delete: Bool = false) {
         if on {
             register(HotKeySpec(key: "escape", modifiers: []), as: .escape)
             register(HotKeySpec(key: "return", modifiers: []), as: .enter)
             register(HotKeySpec(key: "enter", modifiers: []), as: .keypadEnter)
+            if delete { register(HotKeySpec(key: "delete", modifiers: []), as: .delete) } else { unregister(.delete) }
         } else {
-            unregister(.escape); unregister(.enter); unregister(.keypadEnter)
+            unregister(.escape); unregister(.enter); unregister(.keypadEnter); unregister(.delete)
         }
     }
 
@@ -220,6 +221,7 @@ final class HotKeyManager {
         var m: [String: UInt32] = [
             "space": UInt32(kVK_Space), "escape": UInt32(kVK_Escape), "esc": UInt32(kVK_Escape),
             "return": UInt32(kVK_Return), "enter": UInt32(kVK_ANSI_KeypadEnter), "tab": UInt32(kVK_Tab),
+            "delete": UInt32(kVK_Delete), "backspace": UInt32(kVK_Delete),
         ]
         let letters: [(String, Int)] = [
             ("a", kVK_ANSI_A), ("b", kVK_ANSI_B), ("c", kVK_ANSI_C), ("d", kVK_ANSI_D), ("e", kVK_ANSI_E),

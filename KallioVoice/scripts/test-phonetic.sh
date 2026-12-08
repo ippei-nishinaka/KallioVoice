@@ -19,3 +19,6 @@ swiftc -O Sources/KallioVoice/RuleCorrector.swift Tests/RuleCorrector/main.swift
 OUT5="${TMPDIR:-/tmp}/kalliovoice-guard-test"
 swiftc -O Sources/KallioVoice/RefineGuard.swift Tests/RefineGuard/main.swift -o "$OUT5"
 "$OUT5"
+OUT6="${TMPDIR:-/tmp}/kalliovoice-delete-test"
+swiftc -O Sources/KallioVoice/DeleteTracker.swift Tests/DeleteTracker/main.swift -o "$OUT6"
+"$OUT6"

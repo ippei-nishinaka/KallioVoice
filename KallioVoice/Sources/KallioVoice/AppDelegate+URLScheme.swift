@@ -91,6 +91,18 @@ extension AppDelegate {
                 let kind: SelectionReader.ReplyKind? = comps?.queryItems?.first(where: { $0.name == "kind" })?.value == "chat" ? .chat : nil
                 start(mode, testFile: URL(fileURLWithPath: path), testScreen: screen.map { URL(fileURLWithPath: $0) },
                       testReply: reply, testKind: kind)
+                // del=秒:回数,…：録音を始めてからその秒数で、Delete をその回数押したことにする（例 del=3.5:4）。
+                let dels = (comps?.queryItems?.first(where: { $0.name == "del" })?.value ?? "").split(separator: ",").compactMap { item -> (Double, Int)? in
+                    let p = item.split(separator: ":")
+                    guard p.count == 2, let t = Double(p[0]), let n = Int(p[1]) else { return nil }
+                    return (t, n)
+                }
+                for (t, n) in dels {
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(Int(t * 1000)))
+                        for _ in 0..<n { deleteOne() }
+                    }
+                }
             default: state == .idle ? start(mode) : stop()
             }
         }
