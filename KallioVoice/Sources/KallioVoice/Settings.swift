@@ -36,6 +36,14 @@ struct Settings: Codable, Sendable {
     var launchAtLogin = true
     /// 清書に使うモデル。空なら Apple のモデル（Foundation Models）、ファイル名なら Models フォルダの .gguf（llama.cpp）。
     var llmModel = ""
+    /// メール返信・チャットの返信文を作るモデル（空なら Apple）。既定は Models フォルダの Gemma 4（無ければ最初の .gguf、
+    /// それも無ければ Apple）。画面から読んだメールに対して、Apple のモデルは差出人の立場で書いてしまったため。
+    var replyModel = Settings.defaultReplyModel()
+
+    static func defaultReplyModel() -> String {
+        let models = LlamaModel.available().filter { !LlamaModel.isExcluded($0) }
+        return models.first { $0.lowercased().contains("gemma-4") } ?? models.first ?? ""
+    }
     /// 試験中：言い直しの無い文も LLM で整える（明らかな聞き間違いと句読点だけ）。設定画面には出さない。
     var refineAlways = false
     /// .gguf のモデルを、この分数だけ使わなければ外してメモリを返す（0 なら外さない）。外している間は Apple のモデルで清書する。
@@ -70,6 +78,7 @@ struct Settings: Codable, Sendable {
         recognizer = try c.decodeIfPresent(Recognizer.self, forKey: .recognizer) ?? d.recognizer
         launchAtLogin = try c.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? d.launchAtLogin
         llmModel = try c.decodeIfPresent(String.self, forKey: .llmModel) ?? d.llmModel
+        replyModel = try c.decodeIfPresent(String.self, forKey: .replyModel) ?? d.replyModel
         refineAlways = try c.decodeIfPresent(Bool.self, forKey: .refineAlways) ?? d.refineAlways
         llmIdleUnloadMinutes = try c.decodeIfPresent(Int.self, forKey: .llmIdleUnloadMinutes) ?? d.llmIdleUnloadMinutes
         debugMode = try c.decodeIfPresent(Bool.self, forKey: .debugMode) ?? d.debugMode

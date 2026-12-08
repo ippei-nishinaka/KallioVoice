@@ -6,7 +6,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// 呼びかけ・挨拶・結びを外す）。ショートカットで決める。
     enum Mode: String {
         case normal, email, chat
-        /// 話した文をそのまま整える（言い直しの清書をする）モード。メールは返信文を作るので清書しない。
+        /// 録音中に言い直しの清書を先回りしてよいモード（チャットは返信元が読めなければ通常と同じく整えるので含める）。
         var refines: Bool { self != .email }
         /// HUD に出す名前。
         var label: String {
@@ -38,10 +38,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// 設定を読み直すたびに増やす（読み込み中の古い .gguf を使わないため）。
     var llmGeneration = 0
     var ggufState: GgufState = .none
+    /// 読み込んでいる（読み込み中の）.gguf のファイル名。
+    var ggufFile: String?
     var lastLLMUse = ContinuousClock.now
     var ggufIdleTimer: Timer?
     var ggufWarming = false
-    /// メール返信モード：返信元のメール（選んでいた文）を読むタスクと、返信文を作るタスク。
+    /// メール返信・チャット：返信元（選んでいた文か、前面の窓の文字）を読むタスクと、返信文を作るタスク。
     var emailSourceTask: Task<SelectionReader.Result?, Never>?
     var composeTask: Task<(String?, LLMRefiner.Outcome), Never>?
     var composeCancelled = false
@@ -148,7 +150,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// .gguf のモデルを読み込んだまま終わると、llama.cpp（Metal）の後始末の確認で abort して落ちる
     /// （2026-12-05、終了時の静的デストラクタ ggml_metal_rsets_free）。その場合は後始末を飛ばして終える。
     func applicationWillTerminate(_ notification: Notification) {
-        if !settings.llmModel.isEmpty {
+        if ggufState != .none || !settings.llmModel.isEmpty || !settings.replyModel.isEmpty {
             AppLog.write("終了（gguf を読み込んでいるため後始末を省く）")
             _exit(0)
         }
@@ -184,7 +186,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: - 録音
 
-    func start(_ mode: Mode, testFile: URL? = nil, testScreen: URL? = nil, testReply: String? = nil) {
+    func start(_ mode: Mode, testFile: URL? = nil, testScreen: URL? = nil, testReply: String? = nil, testWindowImage: URL? = nil) {
         guard state == .idle else { return }
         guard testFile != nil || permissions.microphone == .granted else {
             AppLog.write("マイクが未許可のため開始しない")
@@ -193,15 +195,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         learner.finish()  // 前回の貼り付けの見張りは、ここまでの直しで締める
         AppLog.write("録音開始 mode=\(mode.rawValue)\(testFile != nil ? " test" : "")")
-        // メール返信：選んでいる文（返信元のメール）を読み、返信文を作るモデル（.gguf）を読み込み始める。
-        // チャットは選んだ文を使わない（Apple のモデルはやり取りを書き写したり、要点に無い答えを作ったりしたため）。
+        // メール返信・チャット：返信元を読み、返信文を作るモデル（.gguf）を読み込み始める。
+        // 返信元は、メールで文を選んでいればその文、無ければ前面の窓を撮って文字認識した本文の列（チャットはいつも画面）。
+        // 話している間に読み終わる（窓1つで約0.6〜0.8秒）。
         emailSourceTask = nil
-        if mode == .email {
-            requestGguf()
+        if mode != .normal {
+            requestGguf(settings.replyModel)
             if let testReply {
                 emailSourceTask = Task { SelectionReader.Result(text: testReply, method: "テスト") }
+            } else if let testWindowImage {
+                emailSourceTask = Task.detached {
+                    guard let img = NSImage(contentsOf: testWindowImage)?.cgImage(forProposedRect: nil, context: nil, hints: nil)
+                    else { return nil }
+                    // テストの画像は Retina（2倍）で撮ったものとする。
+                    let r = await ScreenOCR.readContext(img, widthPoints: CGFloat(img.width) / 2)
+                    AppLog.write(r.summary)
+                    return r.text.isEmpty ? nil : SelectionReader.Result(text: r.text, method: "画面（テスト）")
+                }
             } else if testFile == nil {
-                emailSourceTask = Task { await SelectionReader.selectedText() }
+                let front = NSWorkspace.shared.frontmostApplication
+                let pid = front?.processIdentifier ?? 0
+                let bundleID = front?.bundleIdentifier
+                emailSourceTask = Task {
+                    if mode == .email, let selected = await SelectionReader.selectedText() { return selected }
+                    let r = await ScreenOCR.readFrontWindow(pid: pid, bundleID: bundleID)
+                    AppLog.write(r.summary)
+                    return r.text.isEmpty ? nil : SelectionReader.Result(text: r.text, method: "画面")
+                }
             }
         }
         state = .recording(mode)
@@ -295,7 +315,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func prefetchRefine(_ text: String) {
         guard refiner != nil else { return }
         // 言い直しの語が聞こえたら .gguf を読み込み始める（停止までに間に合えば使う）。
-        if !settings.llmModel.isEmpty, detector.needsRefine(text) { requestGguf() }
+        if !settings.llmModel.isEmpty, detector.needsRefine(text) { requestGguf(settings.llmModel) }
         guard settings.refinePrefetch else { return }
         // 決まりごとで直せる言い直しは LLM に回さない。
         let fixed = RuleCorrector.correct(text)?.0 ?? text
@@ -327,6 +347,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refiner = nil
         llmGeneration += 1
         ggufState = .none
+        ggufFile = nil
         guard settings.refineCorrections else {
             AppLog.write("言い直しの清書はオフ")
             return
@@ -335,16 +356,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let reason { AppLog.write("Apple のモデルが使えない: \(reason)") }
         let protected = processor.dictionary.words.map(\.word) + Array(processor.dictionary.replace.values)
         let r = LLMRefiner(correctionWords: settings.correctionWords, protectedWords: protected, appleAvailable: reason == nil)
+        let refineModel = settings.llmModel, replyModel = settings.replyModel
+        Task { await r.setModels(refine: refineModel, reply: replyModel) }
         refiner = r
         if reason == nil { Task.detached { await r.warmUp() } }
-        if !settings.llmModel.isEmpty && settings.llmIdleUnloadMinutes == 0 { requestGguf() }
+        // 外さない設定なら、起動時に読み込んでおく（清書の .gguf を優先。無ければ返信の .gguf）。
+        if settings.llmIdleUnloadMinutes == 0 { requestGguf(refineModel.isEmpty ? replyModel : refineModel) }
         startGgufIdleTimer()
     }
 
     enum GgufState { case none, loading, loaded }
 
     /// .gguf を読み込む（読み込み中・読み込み済みなら、使った時刻だけ更新する）。読み込みは数秒かかるので、メインスレッドの外で。
-    func requestGguf() {
+    /// 清書と返信で別の .gguf を選んでいれば、読み込んでいるものと違うときに入れ替える（同時には1つだけ）。空なら何もしない（Apple）。
+    func requestGguf(_ file: String) {
+        guard !file.isEmpty else { return }
+        if ggufState == .loaded, ggufFile != file, let r = refiner {
+            ggufState = .none
+            Task { await r.setLlama(nil) }
+            AppLog.write("gguf を入れ替える \(ggufFile ?? "") → \(file)")
+        }
         let idle = ContinuousClock.now - lastLLMUse
         lastLLMUse = ContinuousClock.now
         // 読み込み済みでも、しばらく（1分以上）使っていなければ、裏で温め直す（停止までに間に合わせる）。
@@ -356,17 +387,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             return
         }
-        guard !settings.llmModel.isEmpty, let r = refiner, ggufState == .none else { return }
+        guard let r = refiner, ggufState == .none else { return }
         ggufState = .loading
+        ggufFile = file
         let generation = llmGeneration
-        let file = settings.llmModel
         Task.detached { [weak self] in
             let t0 = ContinuousClock.now
             do {
                 let m = try LlamaModel(file: file)
                 await r.setLlama(m)
                 AppLog.write("gguf を読み込んだ \(file) \(ContinuousClock.now - t0)")
-                await r.warmUp()
+                await r.warmLlama()
                 await MainActor.run { [weak self] in
                     guard let self, self.llmGeneration == generation else { return }
                     self.ggufState = .loaded
@@ -392,6 +423,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 let idle = ContinuousClock.now - self.lastLLMUse
                 guard idle > .seconds(self.settings.llmIdleUnloadMinutes * 60) else { return }
                 self.ggufState = .none
+                self.ggufFile = nil
                 Task { await r.setLlama(nil) }
                 AppLog.write("gguf を外した（\(self.settings.llmIdleUnloadMinutes)分使わなかった）")
             }

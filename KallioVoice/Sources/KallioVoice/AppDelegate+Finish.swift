@@ -2,7 +2,8 @@ import AppKit
 
 /// 録音を止めてから貼り付けるまで。
 /// 認識を確定 → 画面の語をまだ当てていない区間に当てる → Delete で消した文字を消し、言い直しを決まりごとで直す
-/// →（メール返信なら）返信文を作る →（通常・チャットなら）言い直しの残る文を LLM で清書 → つないで貼る
+/// →（メール返信・チャットなら）返信元（選んだ文か画面の文字）と話した文から返信文を作る
+/// →（通常か、チャットで返信文を作れなかったら）言い直しの残る文を LLM で清書 → つなぐ
 /// →（チャットなら）呼びかけ・挨拶・結びを外す → 貼る → ログ。
 extension AppDelegate {
     func stop() {
@@ -25,20 +26,29 @@ extension AppDelegate {
         let (edited, ruleFixes) = applyDeletesAndRules()
         var baseText = edited
 
-        // メール返信：返信元の文と話した要点から返信文を作る（Esc でやめたら何も貼らない）。
+        // メール返信・チャット：返信元と話した要点から返信文を作る（Esc でやめたら何も貼らない）。
+        // チャットで返信元が読めなかったときは、話した文を通常と同じように整える。
         var reply: ComposedReply?
-        if mode == .email, let r = refiner, !baseText.isEmpty {
-            guard let composed = await composeReply(points: baseText, refiner: r) else {
-                hud.hide()
-                AppLog.write("\(mode.label)をやめた")
-                endFinishing()
-                return
+        var refine = mode == .normal
+        if mode != .normal {
+            let source = await emailSourceTask?.value
+            emailSourceTask = nil
+            if let r = refiner, !baseText.isEmpty, mode == .email || source != nil {
+                guard let composed = await composeReply(points: baseText, source: source, chat: mode == .chat, refiner: r) else {
+                    hud.hide()
+                    AppLog.write("\(mode.label)をやめた")
+                    endFinishing()
+                    return
+                }
+                reply = composed
+                baseText = composed.text
+                refine = mode == .chat && !composed.composed
+            } else {
+                refine = mode == .chat
             }
-            reply = composed
-            baseText = composed.text
         }
 
-        let refined = await refineUnits(baseText, mode: mode)
+        let refined = await refineUnits(baseText, refine: refine)
         var outcomes = refined.outcomes
         if ruleFixes > 0 { outcomes.insert("rule", at: 0) }
         if let reply { outcomes.append(reply.outcome) }
@@ -139,15 +149,16 @@ extension AppDelegate {
         var text: String
         /// メールの最後に付ける署名。
         var signature: String?
-        /// latency の llm に書く結果（email-used など）。
+        /// latency の llm に書く結果（email-used・chat-rejected など）。
         var outcome: String
+        /// LLM の返信文を使ったか（false なら話した文のまま）。
+        var composed = false
     }
 
     /// 返信文を作る（途中の文を HUD に流す）。Esc でやめたら nil。
-    /// 宛名・挨拶・名乗り・本文・結びに署名を付ける。時間切れ・失敗のときは、話した要点をそのまま貼る文として返す。
-    private func composeReply(points: String, refiner r: LLMRefiner) async -> ComposedReply? {
-        let source = await emailSourceTask?.value
-        emailSourceTask = nil
+    /// メールは宛名・挨拶・名乗り・本文・結びに署名を付ける。チャットは用件だけ（返信元は言葉を補うためだけ）。
+    /// 時間切れ・失敗・チャットの確かめで外れたときは、話した要点をそのまま貼る文として返す。
+    private func composeReply(points: String, source: SelectionReader.Result?, chat: Bool, refiner r: LLMRefiner) async -> ComposedReply? {
         hud.showComposing()
         composing = true
         defer { composing = false }
@@ -159,9 +170,9 @@ extension AppDelegate {
         }
         let t0 = ContinuousClock.now
         let firstText = FirstTime()
-        let intro = settings.emailIntro
+        let intro = chat ? "" : settings.emailIntro
         let task = Task { () -> (String?, LLMRefiner.Outcome) in
-            await r.composeReply(source: source?.text, points: points, intro: intro, timeout: .seconds(10)) { partial in
+            await r.composeReply(source: source?.text, fromScreen: source?.isScreen ?? false, points: points, chat: chat, intro: intro, timeout: .seconds(10)) { partial in
                 Task { @MainActor in
                     firstText.mark(ContinuousClock.now - t0)
                     self.hud.updateComposed(partial)
@@ -177,17 +188,18 @@ extension AppDelegate {
             return nil
         }
         let first = firstText.value.map { "\(Int($0 / .milliseconds(1)))ms" } ?? "-"
-        AppLog.write("メール返信 元の文 \(source.map { "\($0.text.count)文字（\($0.method)）" } ?? "なし") 要点 \(points.count)文字 返信 \(reply?.count ?? 0)文字 モデル \(await r.lastModel) 最初の文字 \(first) 生成 \(Int((ContinuousClock.now - t0) / .milliseconds(1)))ms \(outcome.rawValue)")
-        var result = ComposedReply(text: points, signature: nil, outcome: "email-\(outcome.rawValue)")
+        AppLog.write("\(chat ? "チャット" : "メール返信") 元の文 \(source.map { "\($0.text.count)文字（\($0.method)）" } ?? "なし") 要点 \(points.count)文字 返信 \(reply?.count ?? 0)文字 モデル \(await r.lastModel) 最初の文字 \(first) 生成 \(Int((ContinuousClock.now - t0) / .milliseconds(1)))ms \(outcome.rawValue)")
+        var result = ComposedReply(text: points, signature: nil, outcome: "\(chat ? "chat" : "email")-\(outcome.rawValue)")
         if let reply {
             result.text = reply
+            result.composed = true
             // メールの署名は LLM に書かせず、設定した文をそのまま最後に付ける（空白の整理の後で。署名の空白を残すため）。
             let sig = settings.emailSignature.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !sig.isEmpty, !reply.contains(sig) { result.signature = sig }
+            if !chat, !sig.isEmpty, !reply.contains(sig) { result.signature = sig }
         }
         // 返信元の文を選んだまま貼ると、その文が返信文に置き換わって消える。選択を解除して、選んでいた文の先頭に
         // カーソルを置き、返信文の後ろに空行を入れて、返信元の文を残す。
-        if testFile == nil, let source, source.method != "テスト" {
+        if !chat, testFile == nil, let source, source.isSelection {
             PasteHelper.collapseSelectionToStart()
             try? await Task.sleep(for: .milliseconds(50))
             result.text += "\n\n"
@@ -197,9 +209,9 @@ extension AppDelegate {
 
     // MARK: - 清書
 
-    /// 言い直しの残る文だけを LLM で清書する（通常・チャット）。録音中に始めた清書があればそれを使い、無い文はここで並列に始める。
-    private func refineUnits(_ text: String, mode: Mode) async -> (parts: [String], outcomes: [String], units: [CorrectionDetector.Unit]) {
-        let units = mode.refines && refiner != nil ? detector.units(text) : []
+    /// 言い直しの残る文だけを LLM で清書する（refine：通常と、チャットで返信文を作らなかったとき）。録音中に始めた清書があればそれを使い、無い文はここで並列に始める。
+    private func refineUnits(_ text: String, refine: Bool) async -> (parts: [String], outcomes: [String], units: [CorrectionDetector.Unit]) {
+        let units = refine && refiner != nil ? detector.units(text) : []
         guard !units.isEmpty else { return ([text], [], []) }
         let always = settings.refineAlways
         let needed = units.filter { $0.needsRefine || always }

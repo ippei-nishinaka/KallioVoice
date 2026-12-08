@@ -103,7 +103,8 @@ KallioVoice/                ← 2026-12-05 に旧名 LocalVoice から改名
     ├── TranscriptionEngine.swift, OverlayHUD.swift
     ├── PostProcessor.swift, PasteHelper.swift, LatencyLogger.swift
     ├── DeleteTracker.swift         # 録音中に Delete で消した文字を、認識の書き換え後も消したままにする
-    ├── ChatReplyCleaner.swift      # チャットモードで、先頭の呼びかけ・宛先・挨拶と末尾の結びを外す
+    ├── ChatReplyCleaner.swift      # チャットで、先頭の呼びかけ・宛先・挨拶と末尾の結びを外す。LLM の返信を使ってよいか確かめる
+    ├── ScreenContext.swift         # 前面の窓の文字認識の行から、返信元（本文・やり取りの列）を取り出す
     ├── RuleCorrector.swift, NewlineAligner.swift, SelectionReader.swift, PhysicalKeys.swift, MainThread.swift
     ├── CorrectionLearner.swift, CandidateStore.swift, CorrectionPrompt.swift
     ├── CorrectionDetector.swift    # M3
@@ -342,3 +343,12 @@ Tools/WhisperBench/             # Whisper（WhisperKit）と比べるための�
   - LLM で書き直さない理由：Apple のモデル（今の設定）で試すと、やり取りを渡すとやり取りを書き写し、要点だけを渡して整えさせても、質問に答える（「申請は済んでいますか」→「申請は完了しています」）、要点に無い数を作る（「何人分残ってますか」→「10人分残っています」）、「山田さんに確認して」の「山田さんに」を消す、が8件中4件あった。`LLMRefiner.chatPrompt` と `SelectionReader.ReplyKind`（アプリで決める）は消した。
   - カーソル：チャットは選択を読まないので、入力欄にカーソルを置いたまま押すだけ（前は、やり取りを選んでから押し、録音中に入力欄をクリックし直す必要があった。`collapseSelectionToStart` もメールだけ）。
   - テスト：`ChatReplyCleaner` の単体テスト（15件、test-phonetic.sh の7つ目）。`kalliovoice://testfile?mode=chat&path=…`（`kind=chat` は mode=chat と同じ）。`say -v Kyoko` の4文：「田中さん、お疲れ様です。画面の部分は今日の17時までに共有します。よろしくお願いします。」→「画面の部分は今日の17時までに共有します。」、「佐藤さんへ。了解です…」→「了解です。それで進めてください。」、「山田さんに確認してから折り返します。」はそのまま、「鈴木さん宛て。…済んでいますか？」→「アカウントの申請は済んでいますか？」。メール返信（epoints）は前と同じく宛名・挨拶・名乗り・結びがある。
+- **返信元を画面の文字認識で読む（2026-12-09、ユーザーの要望「Gmail・Outlook(Web)・Slack・Teams・Discord に対応したい。うまく文脈を読み取ってる感じがしない。画像認識とかでやったらどう？」。どれも Chrome の Web 版）**
+  - 前は、メール返信の返信元は選んだ文だけ（Chrome ではアクセシビリティで読めず Cmd+C 頼み。実際の使用で「元の文 なし」が多かった）、チャットは返信元なし。
+  - 返信（メール・チャット）の録音を始めたら、前面のアプリのいちばん手前の窓（CGWindowList の順、層0、幅300以上）だけを ScreenCaptureKit で撮り（`SCContentFilter(desktopIndependentWindow:)`、HUD は写らない）、Vision で日本語＋英語・accurate で読む（`ScreenOCR.readFrontWindow`）。メールで文を選んでいればそちらを優先、チャットはいつも画面。ScreenTerms.excludedBundleIDs のアプリは撮らない。画像も文字も保存せず、`app.log` には「画面の返信元 N行 M文字 ms」だけ。
+  - 本文の列：`ScreenContext`（Foundation だけ、単体テスト Tests/ScreenContext）。行の左端がそろうものを列にまとめ（窓の幅の1.2%以内）、文字の最も多い列（1割以内なら右の列）から右だけを残し、上から順に同じ高さの行を空白でつなぐ。窓全体を1回で読むと、本文の行頭・行末の文字を落とすことがあった（Teams 風の画面で「高橋 直人 9:12」→「橋直人 9:」）。本文の列から右を切り出してもう一度読むと落とさない（2回読んで 0.56〜0.95秒。話している間に終わる）。
+  - 確かめ方：Gmail・Outlook・Slack・Teams・Discord 風の架空の画面（HTML を WKWebView で2倍の PNG にした。名前・内容は架空）。testfile に `window=画像`（Retina で撮った窓として幅を半分のポイントで読む）。5つとも、左のメニュー・一覧を除いた本文・やり取りだけを正しく読めた。
+  - チャットの返信を作る：`LLMRefiner.chatPrompt`（画面のやり取りは「それ」「こっち」を補うためだけ。書き写さない、答えを作らない、呼びかけ・挨拶・結びなし）。出力は `ChatReplyCleaner.clean` のあと `accepts`（やり取りの10文字以上の行を書き写していない、数字は要点かやり取りにあるものだけ、要点の2倍＋20文字以内）で確かめ、だめなら `chat-rejected` で話した文を通常どおり整える。画面が読めなければ前と同じ（通常どおり整えて呼びかけ等を外す）。
+  - **返信に使うモデル**（ユーザーの決定「選べるように。デフォルトは gemma4」）：`replyModel`（既定は Models フォルダの gemma-4 を含む .gguf、無ければ最初の .gguf、無ければ Apple）。清書は `llmModel`（ユーザーの設定は Apple）。.gguf は同時に1つだけ読み、`LLMRefiner` は読み込んだ .gguf の名前が清書・返信それぞれの設定と合うときだけ使う（Gemma を返信のために読んでも、清書は Apple のまま）。別の .gguf なら入れ替える。返信の録音を始めたら読み込む（9.3秒。停止後は最大15秒待つ）。
+  - モデルの比べ（架空の5画面、要点は `say -v Kyoko`）：Apple のモデルはメールで差出人の立場で書いた（「株式会社サンプルの山本です」「西中様」、ヘッダーの書き写し、無い日時「2026/12/09（水）11:00」）。立場を明示した指示文にしても直らなかった。チャットは安全だが文脈はほぼ補わない（「こっちで用意します。」のまま）。Gemma 4 は5つとも正しい：Gmail「山本様／いつもお世話になっております。／来週の打ち合わせにつきまして、11日（水）10時でお願いいたします。…」（最初の文字 0.69秒、完成 1.8秒）、Outlook「鈴木様／…12月12日までにご返信いたします。」、Slack「ServiceNowの画面部分は、今日の17時までに共有します。」、Teams「DiscoveryのMIDサーバーはこちらで用意します。」、Discord「違います。TaskGroupはまとめてキャンセルできます。」（チャットは 0.6〜1.0秒）。
+  - 実際の Chrome の画面での確認はユーザー待ち（本物のメールやチャットを読み込まないよう、架空の画面だけで試した）。

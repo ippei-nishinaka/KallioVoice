@@ -276,7 +276,7 @@ private struct SettingsView: View {
                     Toggle("", isOn: $settings.launchAtLogin).toggleStyle(.switch).labelsHidden()
                 }
             }
-            Card("ショートカット", footer: "欄をクリックしてキーを押すと変更できます。右Command のような修飾キー1つだけ（押して離す）、Shift を押しながら右Command のような組み合わせ、Option＋Space のような組み合わせを使えます。Esc でやめます。録音中は Enter で確定、Esc でキャンセルします。メール返信は、返信元のメールの文を選んでから押します。チャットは文を選ばず、入力欄にカーソルを置いて押します（呼びかけ・挨拶・結びを外して貼ります）。") {
+            Card("ショートカット", footer: "欄をクリックしてキーを押すと変更できます。右Command のような修飾キー1つだけ（押して離す）、Shift を押しながら右Command のような組み合わせ、Option＋Space のような組み合わせを使えます。Esc でやめます。録音中は Enter で確定、Esc でキャンセルします。返信は、返信を書く欄にカーソルを置いて押します。返信元（開いているメール・チャットのやり取り）は前面の窓を文字認識して読みます（メールで文を選んでいればその文を使います）。チャットは用件だけで、呼びかけ・挨拶・結びは付けません。") {
                 ShortcutRecorder(title: "音声入力の開始・停止", spec: $settings.normalHotKey, onRecording: onRecording)
                 ShortcutRecorder(title: "メール返信（宛名・名乗り・署名つき）", spec: $settings.emailHotKey, onRecording: onRecording)
                 ShortcutRecorder(title: "チャット（用件だけ）", spec: $settings.chatHotKey, onRecording: onRecording)
@@ -314,20 +314,9 @@ private struct SettingsView: View {
 
     private var model: some View {
         VStack(alignment: .leading, spacing: 28) {
-            Card("清書と返信に使うモデル", footer: "モデルのファイル（.gguf）を Models フォルダに置くと選べます。すべて端末内で動きます。.gguf は言い直しの語が聞こえたときに読み込み、しばらく使わなければ外してメモリを返します（外している間は Apple のモデルを使います）。中国系のモデル（Qwen など）は使えない設定にしています。") {
-                Row(title: "モデル") {
-                    Picker("", selection: $settings.llmModel) {
-                        Text("Apple（端末内の Foundation Models）").tag("")
-                        ForEach(models, id: \.self) { m in
-                            if LlamaModel.isExcluded(m) { Text("\(m)（使わない設定のモデル）").tag(m).disabled(true) }
-                            else { Text(m).tag(m) }
-                        }
-                        if !settings.llmModel.isEmpty && !models.contains(settings.llmModel) {
-                            Text("\(settings.llmModel)（見つからない）").tag(settings.llmModel)
-                        }
-                    }
-                    .labelsHidden().fixedSize()
-                }
+            Card("使うモデル", footer: "モデルのファイル（.gguf）を Models フォルダに置くと選べます。すべて端末内で動きます。.gguf は使うときに読み込み（約10秒。返信は話している間に進みます）、しばらく使わなければ外してメモリを返します（外している間の清書は Apple のモデルを使います）。返信は、画面から読んだメールを Apple のモデルだと差出人の立場で書いてしまうことがあるため、Gemma 4 をおすすめします。中国系のモデル（Qwen など）は使えない設定にしています。") {
+                Row(title: "音声入力の清書") { modelPicker($settings.llmModel) }
+                Row(title: "メール返信・チャット") { modelPicker($settings.replyModel) }
                 Row(title: "使わなければ外すまでの時間") {
                     Picker("", selection: $settings.llmIdleUnloadMinutes) {
                         Text("5分").tag(5); Text("10分").tag(10); Text("30分").tag(30); Text("外さない").tag(0)
@@ -385,6 +374,21 @@ private struct SettingsView: View {
                 }
             }
         }
+    }
+
+    /// モデルの選択肢（Apple と Models フォルダの .gguf）。
+    private func modelPicker(_ selection: Binding<String>) -> some View {
+        Picker("", selection: selection) {
+            Text("Apple（端末内の Foundation Models）").tag("")
+            ForEach(models, id: \.self) { m in
+                if LlamaModel.isExcluded(m) { Text("\(m)（使わない設定のモデル）").tag(m).disabled(true) }
+                else { Text(m).tag(m) }
+            }
+            if !selection.wrappedValue.isEmpty && !models.contains(selection.wrappedValue) {
+                Text("\(selection.wrappedValue)（見つからない）").tag(selection.wrappedValue)
+            }
+        }
+        .labelsHidden().fixedSize()
     }
 
     private var sameShortcut: Bool {
