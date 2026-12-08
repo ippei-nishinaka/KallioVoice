@@ -7,24 +7,82 @@
     "有明"
   ],
   "replace": {
+    "AI Agentスタジオ": "AI Agent Studio",
+    "AIエージェントオーケストレーター": "AI Agent Orchestrator",
+    "AIエージェントスタジオ": "AI Agent Studio",
+    "AIコントロールタワー": "AI Control Tower",
     "AntiGravity": "Antigravity",
+    "AzureOpenAI": "Azure OpenAI",
     "Chat GPT": "ChatGPT",
     "ChatGBT": "ChatGPT",
     "Claude code": "Claude Code",
     "Claudeコード": "Claude Code",
     "Cloude": "Claude",
+    "Co Pilot": "Copilot",
+    "Co-pilot": "Copilot",
+    "CoPilot": "Copilot",
+    "CoPirot": "Copilot",
+    "Copilot chat": "Copilot Chat",
+    "Copilot studio": "Copilot Studio",
+    "Copilotto": "Copilot",
+    "Copilotスタジオ": "Copilot Studio",
+    "Copilotチャット": "Copilot Chat",
+    "Copirot": "Copilot",
+    "Dynamics365": "Dynamics 365",
+    "EntraID": "Entra ID",
+    "GitHubコパイロット": "GitHub Copilot",
     "Github": "GitHub",
+    "Github Copilot": "GitHub Copilot",
+    "Glide Ajax": "GlideAjax",
+    "Glide Record": "GlideRecord",
     "Google workspace": "Google Workspace",
     "Googleワークスペース": "Google Workspace",
+    "MIDサーバ": "MID Server",
+    "MIDサーバー": "MID Server",
+    "Microsoft 365Copilot": "Microsoft 365 Copilot",
+    "Microsoft365": "Microsoft 365",
+    "Microsoft365 Copilot": "Microsoft 365 Copilot",
     "Mu TV": "MUTB",
     "MuTV": "MUTB",
     "Notebook LM": "NotebookLM",
+    "Now assist": "Now Assist",
+    "Now platform": "Now Platform",
+    "NowAssist": "Now Assist",
+    "Nowアシスト": "Now Assist",
+    "Nowプラットフォーム": "Now Platform",
+    "Onedrive": "OneDrive",
+    "Power apps": "Power Apps",
+    "Power automate": "Power Automate",
+    "Power bi": "Power BI",
+    "PowerBI": "Power BI",
+    "PowerPotmate": "Power Automate",
+    "Powerpoint": "PowerPoint",
+    "Raptor DB": "RaptorDB",
+    "Service Now": "ServiceNow",
+    "Service now": "ServiceNow",
+    "Servicenow": "ServiceNow",
+    "Sharepoint": "SharePoint",
+    "UIアクション": "UI Action",
+    "UIビルダー": "UI Builder",
+    "UIポリシー": "UI Policy",
+    "VSCode": "VS Code",
+    "VScode": "VS Code",
+    "VSコード": "VS Code",
     "Youtube": "YouTube",
+    "アジュールOpenAI": "Azure OpenAI",
     "エムユーティービー": "MUTB",
+    "エントラID": "Entra ID",
+    "エントラーID": "Entra ID",
+    "サービスNow": "ServiceNow",
     "サービスナウ": "ServiceNow",
+    "ダイナミクス365": "Dynamics 365",
     "チャットGPT": "ChatGPT",
     "ノートブックLM": "NotebookLM",
-    "プログラムアーキテクト": "Program Architect"
+    "パワーBI": "Power BI",
+    "プログラムアーキテクト": "Program Architect",
+    "マイクロソフト365": "Microsoft 365",
+    "マイクロソフト365コパイロット": "Microsoft 365 Copilot",
+    "ラプターDB": "RaptorDB"
   },
   "words": [
     {
@@ -106,6 +164,474 @@
     {
       "reading": "じーめーる",
       "word": "Gmail"
+    },
+    {
+      "reading": "こぱいろっと",
+      "word": "Copilot"
+    },
+    {
+      "reading": "こぱいろっとちゃっと",
+      "word": "Copilot Chat"
+    },
+    {
+      "reading": "こぱいろっとすたじお",
+      "word": "Copilot Studio"
+    },
+    {
+      "reading": "ぎっとはぶこぱいろっと",
+      "word": "GitHub Copilot"
+    },
+    {
+      "reading": "まいくろそふとこぱいろっと",
+      "word": "Microsoft Copilot"
+    },
+    {
+      "reading": "こぱいろっとぷろ",
+      "word": "Copilot Pro"
+    },
+    {
+      "reading": "こぱいろっとぺーじず",
+      "word": "Copilot Pages"
+    },
+    {
+      "reading": "こぱいろっとのーとぶっくす",
+      "word": "Copilot Notebooks"
+    },
+    {
+      "reading": "こぱいろっとびじょん",
+      "word": "Copilot Vision"
+    },
+    {
+      "reading": "こぱいろっとさーち",
+      "word": "Copilot Search"
+    },
+    {
+      "reading": "こぱいろっとこねくたー",
+      "word": "Copilot Connectors"
+    },
+    {
+      "reading": "こぱいろっとこねくたーず",
+      "word": "Copilot Connectors"
+    },
+    {
+      "reading": "こぱいろっとちゅーにんぐ",
+      "word": "Copilot Tuning"
+    },
+    {
+      "reading": "こぱいろっとあなりてぃくす",
+      "word": "Copilot Analytics"
+    },
+    {
+      "reading": "こぱいろっとだっしゅぼーど",
+      "word": "Copilot Dashboard"
+    },
+    {
+      "reading": "こぱいろっとぷらすぴーしー",
+      "word": "Copilot+ PC"
+    },
+    {
+      "reading": "せきゅりてぃこぱいろっと",
+      "word": "Security Copilot"
+    },
+    {
+      "reading": "こぱいろっとわーくすぺーす",
+      "word": "Copilot Workspace"
+    },
+    {
+      "reading": "まいくろそふとぐらふ",
+      "word": "Microsoft Graph"
+    },
+    {
+      "reading": "まいくろそふとちーむず",
+      "word": "Microsoft Teams"
+    },
+    {
+      "reading": "ちーむず",
+      "word": "Teams"
+    },
+    {
+      "reading": "あうとるっく",
+      "word": "Outlook"
+    },
+    {
+      "reading": "しぇあぽいんと",
+      "word": "SharePoint"
+    },
+    {
+      "reading": "わんどらいぶ",
+      "word": "OneDrive"
+    },
+    {
+      "reading": "わんのーと",
+      "word": "OneNote"
+    },
+    {
+      "reading": "ぱわーぽいんと",
+      "word": "PowerPoint"
+    },
+    {
+      "reading": "えくせる",
+      "word": "Excel"
+    },
+    {
+      "reading": "まいくろそふとるーぷ",
+      "word": "Microsoft Loop"
+    },
+    {
+      "reading": "びばえんげーじ",
+      "word": "Viva Engage"
+    },
+    {
+      "reading": "びばいんさいつ",
+      "word": "Viva Insights"
+    },
+    {
+      "reading": "ぱわーおーとめいと",
+      "word": "Power Automate"
+    },
+    {
+      "reading": "ぱわーおーとめーと",
+      "word": "Power Automate"
+    },
+    {
+      "reading": "ぱわーあっぷす",
+      "word": "Power Apps"
+    },
+    {
+      "reading": "ぱわーびーあい",
+      "word": "Power BI"
+    },
+    {
+      "reading": "ぱわーぷらっとふぉーむ",
+      "word": "Power Platform"
+    },
+    {
+      "reading": "ぱわーぺーじず",
+      "word": "Power Pages"
+    },
+    {
+      "reading": "でーたばーす",
+      "word": "Dataverse"
+    },
+    {
+      "reading": "だいなみくす",
+      "word": "Dynamics"
+    },
+    {
+      "reading": "あじゅーる",
+      "word": "Azure"
+    },
+    {
+      "reading": "あじゅーるおーぷんえーあい",
+      "word": "Azure OpenAI"
+    },
+    {
+      "reading": "あじゅーるえーあいふぁうんどりー",
+      "word": "Azure AI Foundry"
+    },
+    {
+      "reading": "まいくろそふとふぁうんどりー",
+      "word": "Microsoft Foundry"
+    },
+    {
+      "reading": "えんとらあいでぃー",
+      "word": "Entra ID"
+    },
+    {
+      "reading": "ぱーびゅー",
+      "word": "Purview"
+    },
+    {
+      "reading": "いんちゅーん",
+      "word": "Intune"
+    },
+    {
+      "reading": "まいくろそふとでぃふぇんだー",
+      "word": "Microsoft Defender"
+    },
+    {
+      "reading": "まいくろそふとふぁぶりっく",
+      "word": "Microsoft Fabric"
+    },
+    {
+      "reading": "せまんてぃっくかーねる",
+      "word": "Semantic Kernel"
+    },
+    {
+      "reading": "ぶいえすこーど",
+      "word": "VS Code"
+    },
+    {
+      "reading": "びじゅあるすたじおこーど",
+      "word": "Visual Studio Code"
+    },
+    {
+      "reading": "まいくろそふと",
+      "word": "Microsoft"
+    },
+    {
+      "reading": "なうぷらっとふぉーむ",
+      "word": "Now Platform"
+    },
+    {
+      "reading": "なうあしすと",
+      "word": "Now Assist"
+    },
+    {
+      "reading": "なうあしすとすきるきっと",
+      "word": "Now Assist Skill Kit"
+    },
+    {
+      "reading": "なうあしすとがーでぃあん",
+      "word": "Now Assist Guardian"
+    },
+    {
+      "reading": "なういんてりじぇんす",
+      "word": "Now Intelligence"
+    },
+    {
+      "reading": "なうくりえいと",
+      "word": "Now Create"
+    },
+    {
+      "reading": "なうもばいる",
+      "word": "Now Mobile"
+    },
+    {
+      "reading": "なうらーにんぐ",
+      "word": "Now Learning"
+    },
+    {
+      "reading": "なうさぽーと",
+      "word": "Now Support"
+    },
+    {
+      "reading": "さーびすなうすたじお",
+      "word": "ServiceNow Studio"
+    },
+    {
+      "reading": "えーあいえーじぇんとすたじお",
+      "word": "AI Agent Studio"
+    },
+    {
+      "reading": "えーあいえーじぇんとおーけすとれーたー",
+      "word": "AI Agent Orchestrator"
+    },
+    {
+      "reading": "えーあいこんとろーるたわー",
+      "word": "AI Control Tower"
+    },
+    {
+      "reading": "わーくふろーでーたふぁぶりっく",
+      "word": "Workflow Data Fabric"
+    },
+    {
+      "reading": "らぷたーでぃーびー",
+      "word": "RaptorDB"
+    },
+    {
+      "reading": "むーぶわーくす",
+      "word": "Moveworks"
+    },
+    {
+      "reading": "ふろーでざいなー",
+      "word": "Flow Designer"
+    },
+    {
+      "reading": "わーくふろーすたじお",
+      "word": "Workflow Studio"
+    },
+    {
+      "reading": "いんてぐれーしょんはぶ",
+      "word": "Integration Hub"
+    },
+    {
+      "reading": "ぷろせすおーとめーしょんでざいなー",
+      "word": "Process Automation Designer"
+    },
+    {
+      "reading": "あっぷえんじん",
+      "word": "App Engine"
+    },
+    {
+      "reading": "あっぷえんじんすたじお",
+      "word": "App Engine Studio"
+    },
+    {
+      "reading": "ゆーあいびるだー",
+      "word": "UI Builder"
+    },
+    {
+      "reading": "さーびすぽーたる",
+      "word": "Service Portal"
+    },
+    {
+      "reading": "えんぷろいーせんたー",
+      "word": "Employee Center"
+    },
+    {
+      "reading": "さーびすかたろぐ",
+      "word": "Service Catalog"
+    },
+    {
+      "reading": "ばーちゃるえーじぇんと",
+      "word": "Virtual Agent"
+    },
+    {
+      "reading": "ぷれでぃくてぃぶいんてりじぇんす",
+      "word": "Predictive Intelligence"
+    },
+    {
+      "reading": "ぱふぉーまんすあなりてぃくす",
+      "word": "Performance Analytics"
+    },
+    {
+      "reading": "ぷらっとふぉーむあなりてぃくす",
+      "word": "Platform Analytics"
+    },
+    {
+      "reading": "どきゅめんといんてりじぇんす",
+      "word": "Document Intelligence"
+    },
+    {
+      "reading": "さーびすぐらふこねくたー",
+      "word": "Service Graph Connector"
+    },
+    {
+      "reading": "さーびすまっぴんぐ",
+      "word": "Service Mapping"
+    },
+    {
+      "reading": "へるすろぐあなりてぃくす",
+      "word": "Health Log Analytics"
+    },
+    {
+      "reading": "えーじぇんとわーくすぺーす",
+      "word": "Agent Workspace"
+    },
+    {
+      "reading": "こんふぃぎゅらぶるわーくすぺーす",
+      "word": "Configurable Workspace"
+    },
+    {
+      "reading": "ねくすとえくすぺりえんす",
+      "word": "Next Experience"
+    },
+    {
+      "reading": "あっぷでーとせっと",
+      "word": "Update Set"
+    },
+    {
+      "reading": "すくりぷといんくるーど",
+      "word": "Script Include"
+    },
+    {
+      "reading": "くらいあんとすくりぷと",
+      "word": "Client Script"
+    },
+    {
+      "reading": "ゆーあいぽりしー",
+      "word": "UI Policy"
+    },
+    {
+      "reading": "ゆーあいあくしょん",
+      "word": "UI Action"
+    },
+    {
+      "reading": "ぐらいどれこーど",
+      "word": "GlideRecord"
+    },
+    {
+      "reading": "ぐらいどあじゃっくす",
+      "word": "GlideAjax"
+    },
+    {
+      "reading": "みっどさーばー",
+      "word": "MID Server"
+    },
+    {
+      "reading": "おーとめいてっどてすとふれーむわーく",
+      "word": "Automated Test Framework"
+    },
+    {
+      "reading": "しーえむでぃーびー",
+      "word": "CMDB"
+    },
+    {
+      "reading": "しーえすでぃーえむ",
+      "word": "CSDM"
+    },
+    {
+      "reading": "あいてぃーえすえむ",
+      "word": "ITSM"
+    },
+    {
+      "reading": "あいてぃーおーえむ",
+      "word": "ITOM"
+    },
+    {
+      "reading": "あいてぃーえーえむ",
+      "word": "ITAM"
+    },
+    {
+      "reading": "えいちあーるえすでぃー",
+      "word": "HRSD"
+    },
+    {
+      "reading": "しーえすえむ",
+      "word": "CSM"
+    },
+    {
+      "reading": "えふえすえむ",
+      "word": "FSM"
+    },
+    {
+      "reading": "えすぴーえむ",
+      "word": "SPM"
+    },
+    {
+      "reading": "せっくおぷす",
+      "word": "SecOps"
+    },
+    {
+      "reading": "じーあーるしー",
+      "word": "GRC"
+    },
+    {
+      "reading": "あいあーるえむ",
+      "word": "IRM"
+    },
+    {
+      "reading": "あいてぃーさーびすまねじめんと",
+      "word": "IT Service Management"
+    },
+    {
+      "reading": "あいてぃーおぺれーしょんずまねじめんと",
+      "word": "IT Operations Management"
+    },
+    {
+      "reading": "えいちあーるさーびすでりばりー",
+      "word": "HR Service Delivery"
+    },
+    {
+      "reading": "かすたまーさーびすまねじめんと",
+      "word": "Customer Service Management"
+    },
+    {
+      "reading": "ふぃーるどさーびすまねじめんと",
+      "word": "Field Service Management"
+    },
+    {
+      "reading": "すとらてじっくぽーとふぉりおまねじめんと",
+      "word": "Strategic Portfolio Management"
+    },
+    {
+      "reading": "えんとら",
+      "word": "Entra"
+    },
+    {
+      "reading": "えんとらー",
+      "word": "Entra"
     }
   ]
 }
