@@ -38,26 +38,16 @@ actor LLMRefiner {
     「名乗り」が与えられたときは、冒頭の挨拶（「お世話になっております。」など）の直後に、その文をそのまま入れる。
     """
 
-    /// チャット返信の指示文（Teams・Slack など。複数人のやり取りを選んで返信するとき）。
-    static let chatPrompt = """
-    日本の職場のチャット（Teams・Slack など）で返信を作成するアシスタント。選択されたやり取り（複数人の発言が並ぶ）と、音声で入力された要点をもとに、返信文を作成する。
-    要点に相手（「〇〇さんに」「〇〇さんの件」など）があれば、その人のその発言への返信にする。無ければ、要点と最も関係する発言（多くはやり取りの最後のほう）への返信にする。
-    やり取りの流れ（誰が何を頼み、何が決まったか）を踏まえ、すでに出た情報を繰り返しすぎない。チャットらしく簡潔にする。メールの宛名・挨拶・結びは書かない。必要なら先頭で「〇〇さん」と呼びかける程度にする。丁寧さはやり取りの口調に合わせる。
-    日付・時刻・金額・数量・人名は、要点かやり取りにあるものだけを使い、新しく作らない。要点に無い約束や事実を足さない。返信文だけを出力する。やり取りが「なし」のときは、要点だけから作成する。
-    """
-
     /// 返信元のメールのうち、モデルに渡す長さ（先頭から。返信では新しいメールが先頭に来ることが多い）。
     static let emailSourceLimit = 2500
 
     /// メール返信モード：返信文を作る。onPartial に途中の文を渡す（HUD に流す）。timeout を超えたら nil。
-    nonisolated func composeReply(source: String?, points: String, chat: Bool = false, intro: String = "", timeout: Duration,
+    nonisolated func composeReply(source: String?, points: String, intro: String = "", timeout: Duration,
                                   onPartial: @escaping @Sendable (String) -> Void) async -> (String?, Outcome) {
-        // チャットは新しい発言が後ろに来るので末尾を、メールは新しいメールが先頭に来るので先頭を渡す。
-        let src = source.map { chat ? String($0.suffix(Self.emailSourceLimit)) : String($0.prefix(Self.emailSourceLimit)) } ?? "なし"
+        let src = source.map { String($0.prefix(Self.emailSourceLimit)) } ?? "なし"
         let introLine = intro.trimmingCharacters(in: .whitespacesAndNewlines)
-        let user = chat ? "チャットのやり取り:\n\(src)\n\n要点:\n\(points)"
-            : "返信元のメール:\n\(src)\n\n要点:\n\(points)" + (introLine.isEmpty ? "" : "\n\n名乗り:\n\(introLine)")
-        let system = chat ? Self.chatPrompt : Self.emailPrompt
+        let user = "返信元のメール:\n\(src)\n\n要点:\n\(points)" + (introLine.isEmpty ? "" : "\n\n名乗り:\n\(introLine)")
+        let system = Self.emailPrompt
         return await withTaskGroup(of: (String?, Outcome).self) { group in
             group.addTask {
                 do {

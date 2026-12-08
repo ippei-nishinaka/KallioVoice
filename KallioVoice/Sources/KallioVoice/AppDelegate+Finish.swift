@@ -2,7 +2,8 @@ import AppKit
 
 /// 録音を止めてから貼り付けるまで。
 /// 認識を確定 → 画面の語をまだ当てていない区間に当てる → Delete で消した文字を消し、言い直しを決まりごとで直す
-/// →（メール・チャット返信なら）返信文を作る →（通常なら）言い直しの残る文を LLM で清書 → つないで貼る → ログ。
+/// →（メール返信なら）返信文を作る →（通常・チャットなら）言い直しの残る文を LLM で清書 → つないで貼る
+/// →（チャットなら）呼びかけ・挨拶・結びを外す → 貼る → ログ。
 extension AppDelegate {
     func stop() {
         guard case .recording(let mode) = state else { return }
@@ -24,12 +25,12 @@ extension AppDelegate {
         let (edited, ruleFixes) = applyDeletesAndRules()
         var baseText = edited
 
-        // メール・チャット返信：返信元の文と話した要点から返信文を作る（Esc でやめたら何も貼らない）。
+        // メール返信：返信元の文と話した要点から返信文を作る（Esc でやめたら何も貼らない）。
         var reply: ComposedReply?
         if mode == .email, let r = refiner, !baseText.isEmpty {
             guard let composed = await composeReply(points: baseText, refiner: r) else {
                 hud.hide()
-                AppLog.write("メール返信をやめた")
+                AppLog.write("\(mode.label)をやめた")
                 endFinishing()
                 return
             }
@@ -43,9 +44,14 @@ extension AppDelegate {
         if let reply { outcomes.append(reply.outcome) }
         cancelRefining()
         if !outcomes.isEmpty { latency.mark(.llm) }
-        let llm = outcomes.isEmpty ? "skipped" : outcomes.joined(separator: ",")
 
-        let text = Self.assemble(refined.parts, email: mode == .email, signature: reply?.signature)
+        var text = Self.assemble(refined.parts, email: mode == .email, signature: reply?.signature)
+        // チャット：用件だけにする（先頭の呼びかけ・宛先・挨拶と、末尾の結びを外す）。
+        if mode == .chat {
+            let cleaned = ChatReplyCleaner.clean(text)
+            if cleaned != text { text = cleaned; outcomes.append("chat-trim") }
+        }
+        let llm = outcomes.isEmpty ? "skipped" : outcomes.joined(separator: ",")
         var blockedSecure = false
         if !text.isEmpty {
             blockedSecure = deliver(text)
@@ -126,19 +132,19 @@ extension AppDelegate {
         return (fixed, fixes.count)
     }
 
-    // MARK: - メール・チャット返信
+    // MARK: - メール返信
 
     struct ComposedReply {
         /// 貼る文（作れなかったときは話した要点のまま。返信元の文を残すときは後ろに空行）。
         var text: String
-        /// メールの最後に付ける署名（チャットには付けない）。
+        /// メールの最後に付ける署名。
         var signature: String?
         /// latency の llm に書く結果（email-used など）。
         var outcome: String
     }
 
     /// 返信文を作る（途中の文を HUD に流す）。Esc でやめたら nil。
-    /// 時間切れ・失敗のときは、話した要点をそのまま貼る文として返す。
+    /// 宛名・挨拶・名乗り・本文・結びに署名を付ける。時間切れ・失敗のときは、話した要点をそのまま貼る文として返す。
     private func composeReply(points: String, refiner r: LLMRefiner) async -> ComposedReply? {
         let source = await emailSourceTask?.value
         emailSourceTask = nil
@@ -153,10 +159,9 @@ extension AppDelegate {
         }
         let t0 = ContinuousClock.now
         let firstText = FirstTime()
-        let chat = replyKind == .chat
         let intro = settings.emailIntro
         let task = Task { () -> (String?, LLMRefiner.Outcome) in
-            await r.composeReply(source: source?.text, points: points, chat: chat, intro: intro, timeout: .seconds(10)) { partial in
+            await r.composeReply(source: source?.text, points: points, intro: intro, timeout: .seconds(10)) { partial in
                 Task { @MainActor in
                     firstText.mark(ContinuousClock.now - t0)
                     self.hud.updateComposed(partial)
@@ -172,29 +177,29 @@ extension AppDelegate {
             return nil
         }
         let first = firstText.value.map { "\(Int($0 / .milliseconds(1)))ms" } ?? "-"
-        AppLog.write("\(replyKind.rawValue) 元の文 \(source.map { "\($0.text.count)文字（\($0.method)）" } ?? "なし") 要点 \(points.count)文字 返信 \(reply?.count ?? 0)文字 モデル \(await r.lastModel) 最初の文字 \(first) 生成 \(Int((ContinuousClock.now - t0) / .milliseconds(1)))ms \(outcome.rawValue)")
+        AppLog.write("メール返信 元の文 \(source.map { "\($0.text.count)文字（\($0.method)）" } ?? "なし") 要点 \(points.count)文字 返信 \(reply?.count ?? 0)文字 モデル \(await r.lastModel) 最初の文字 \(first) 生成 \(Int((ContinuousClock.now - t0) / .milliseconds(1)))ms \(outcome.rawValue)")
         var result = ComposedReply(text: points, signature: nil, outcome: "email-\(outcome.rawValue)")
         if let reply {
             result.text = reply
             // メールの署名は LLM に書かせず、設定した文をそのまま最後に付ける（空白の整理の後で。署名の空白を残すため）。
             let sig = settings.emailSignature.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !chat, !sig.isEmpty, !reply.contains(sig) { result.signature = sig }
+            if !sig.isEmpty, !reply.contains(sig) { result.signature = sig }
         }
         // 返信元の文を選んだまま貼ると、その文が返信文に置き換わって消える。選択を解除して、選んでいた文の先頭に
-        // カーソルを置き、メールは返信文の後ろに空行を入れて、返信元の文を残す。
+        // カーソルを置き、返信文の後ろに空行を入れて、返信元の文を残す。
         if testFile == nil, let source, source.method != "テスト" {
             PasteHelper.collapseSelectionToStart()
             try? await Task.sleep(for: .milliseconds(50))
-            if !chat { result.text += "\n\n" }
+            result.text += "\n\n"
         }
         return result
     }
 
     // MARK: - 清書
 
-    /// 言い直しの残る文だけを LLM で清書する（通常モードだけ）。録音中に始めた清書があればそれを使い、無い文はここで並列に始める。
+    /// 言い直しの残る文だけを LLM で清書する（通常・チャット）。録音中に始めた清書があればそれを使い、無い文はここで並列に始める。
     private func refineUnits(_ text: String, mode: Mode) async -> (parts: [String], outcomes: [String], units: [CorrectionDetector.Unit]) {
-        let units = mode == .normal && refiner != nil ? detector.units(text) : []
+        let units = mode.refines && refiner != nil ? detector.units(text) : []
         guard !units.isEmpty else { return ([text], [], []) }
         let always = settings.refineAlways
         let needed = units.filter { $0.needsRefine || always }

@@ -22,3 +22,6 @@ swiftc -O Sources/KallioVoice/RefineGuard.swift Tests/RefineGuard/main.swift -o 
 OUT6="${TMPDIR:-/tmp}/kalliovoice-delete-test"
 swiftc -O Sources/KallioVoice/DeleteTracker.swift Tests/DeleteTracker/main.swift -o "$OUT6"
 "$OUT6"
+OUT7="${TMPDIR:-/tmp}/kalliovoice-chat-test"
+swiftc -O Sources/KallioVoice/ChatReplyCleaner.swift Tests/ChatReplyCleaner/main.swift -o "$OUT7"
+"$OUT7"

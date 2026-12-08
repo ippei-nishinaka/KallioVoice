@@ -12,6 +12,8 @@ struct Settings: Codable, Sendable {
     /// key には通常のキー（"space" など）か、修飾キー単体（"rightcommand" など）を書ける。
     var normalHotKey = HotKeySpec(key: "rightcommand", modifiers: [])
     var emailHotKey = HotKeySpec(key: "rightcommand", modifiers: ["shift"])
+    /// チャット（Teams・Slack など。話した用件だけを貼る。呼びかけ・挨拶・結びは外す）。
+    var chatHotKey = HotKeySpec(key: "rightcommand", modifiers: ["option"])
     /// 入力デバイス名の一部（例: "MacBook Air"）。空ならシステムの既定。
     var inputDevice = ""
     /// 貼り付け後にクリップボードを元に戻す。
@@ -43,7 +45,7 @@ struct Settings: Codable, Sendable {
     var debugMode = true
     /// メール返信の名乗り（例：「KallioVoice の山田です。」）。返信文の冒頭の挨拶の直後に入れる。空なら入れない。
     var emailIntro = ""
-    /// メール返信の署名。LLM に書かせず、返信文の最後にそのまま付ける。空なら付けない。チャット返信には付けない。
+    /// メール返信の署名。LLM に書かせず、返信文の最後にそのまま付ける。空なら付けない。チャットには付けない。
     var emailSignature = ""
     /// 試験中：録音中に、続きがある文の清書を先に始める（既定はオン）。
     var refinePrefetch = true
@@ -56,6 +58,7 @@ struct Settings: Codable, Sendable {
         activation = try c.decodeIfPresent(Activation.self, forKey: .activation) ?? d.activation
         normalHotKey = try c.decodeIfPresent(HotKeySpec.self, forKey: .normalHotKey) ?? d.normalHotKey
         emailHotKey = try c.decodeIfPresent(HotKeySpec.self, forKey: .emailHotKey) ?? d.emailHotKey
+        chatHotKey = try c.decodeIfPresent(HotKeySpec.self, forKey: .chatHotKey) ?? d.chatHotKey
         inputDevice = try c.decodeIfPresent(String.self, forKey: .inputDevice) ?? d.inputDevice
         restoreClipboard = try c.decodeIfPresent(Bool.self, forKey: .restoreClipboard) ?? d.restoreClipboard
         refineCorrections = try c.decodeIfPresent(Bool.self, forKey: .refineCorrections) ?? d.refineCorrections

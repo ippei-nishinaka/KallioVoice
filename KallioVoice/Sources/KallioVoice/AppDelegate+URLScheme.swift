@@ -2,11 +2,14 @@ import AppKit
 
 /// URL スキーム（kalliovoice://…）。BetterTouchTool などから呼ぶものと、開発用のもの。
 extension AppDelegate {
-    /// kalliovoice://toggle | start | stop | cancel（?mode=email）。BetterTouchTool などから呼べる。
+    /// kalliovoice://toggle | start | stop | cancel（?mode=email|chat）。BetterTouchTool などから呼べる。
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls where url.scheme == "kalliovoice" {
             let comps = URLComponents(url: url, resolvingAgainstBaseURL: false)
-            let mode: Mode = comps?.queryItems?.first { $0.name == "mode" }?.value == "email" ? .email : .normal
+            // mode=email|chat（以前の kind=chat も、メールのつもりで来たものをチャットにする）。
+            let modeName = comps?.queryItems?.first { $0.name == "mode" }?.value
+            let kindChat = comps?.queryItems?.first { $0.name == "kind" }?.value == "chat"
+            let mode: Mode = modeName == "chat" || (modeName == "email" && kindChat) ? .chat : modeName == "email" ? .email : .normal
             switch url.host {
             case "start": start(mode)
             case "stop": stop()
@@ -87,10 +90,8 @@ extension AppDelegate {
                 // reply=テキストファイル：メール返信モードの返信元のメールとして使う（選択の代わり）。
                 let reply = comps?.queryItems?.first(where: { $0.name == "reply" })?.value
                     .flatMap { try? String(contentsOfFile: $0, encoding: .utf8) }
-                // kind=chat：チャット返信として試す。
-                let kind: SelectionReader.ReplyKind? = comps?.queryItems?.first(where: { $0.name == "kind" })?.value == "chat" ? .chat : nil
                 start(mode, testFile: URL(fileURLWithPath: path), testScreen: screen.map { URL(fileURLWithPath: $0) },
-                      testReply: reply, testKind: kind)
+                      testReply: reply)
                 // del=秒:回数,…：録音を始めてからその秒数で、Delete をその回数押したことにする（例 del=3.5:4）。
                 let dels = (comps?.queryItems?.first(where: { $0.name == "del" })?.value ?? "").split(separator: ",").compactMap { item -> (Double, Int)? in
                     let p = item.split(separator: ":")

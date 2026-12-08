@@ -1,22 +1,12 @@
 import AppKit
 import Carbon.HIToolbox
 
-/// メール返信モードで、録音を始めた時点で選んでいる文（返信元のメール）を読む。
+/// メール返信で、録音を始めた時点で選んでいる文（返信元のメール）を読む。
 /// まずアクセシビリティで選択範囲の文字を読み、読めないアプリ（Outlook の本文など）では Cmd+C で取ってクリップボードを元に戻す。
 /// パスワード欄では読まない。読んだ文は返信文を作るのにだけ使い、保存もログへの書き出しもしない（件数だけ）。
 @MainActor
 enum SelectionReader {
     struct Result { var text: String; var method: String }
-
-    /// 返信の種類。チャットのアプリ（Teams・Slack・LINE など）ならチャット、それ以外はメール。
-    enum ReplyKind: String { case email = "メール返信", chat = "チャット返信" }
-    static let chatApps: Set<String> = [
-        "com.microsoft.teams2", "com.microsoft.teams", "com.tinyspeck.slackmacgap", "jp.naver.line.mac",
-        "com.hnc.Discord", "com.apple.MobileSMS", "com.facebook.archon", "jp.co.chatwork.chatwork", "com.google.Chat",
-    ]
-    static func replyKind(bundleID: String?) -> ReplyKind {
-        bundleID.map { chatApps.contains($0) } == true ? .chat : .email
-    }
 
     static func selectedText() async -> Result? {
         if PasteHelper.focusIsSecure() { return nil }

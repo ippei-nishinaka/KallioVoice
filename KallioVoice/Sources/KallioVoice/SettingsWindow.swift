@@ -195,7 +195,7 @@ private struct SettingsView: View {
                 Divider()
                 HStack {
                     if sameShortcut {
-                        Text("2つのショートカットが同じです").font(.caption).foregroundStyle(.red)
+                        Text("同じショートカットが2つあります").font(.caption).foregroundStyle(.red)
                     }
                     Spacer()
                     Button("キャンセル", action: onCancel).keyboardShortcut(.cancelAction)
@@ -276,9 +276,10 @@ private struct SettingsView: View {
                     Toggle("", isOn: $settings.launchAtLogin).toggleStyle(.switch).labelsHidden()
                 }
             }
-            Card("ショートカット", footer: "欄をクリックしてキーを押すと変更できます。右Command のような修飾キー1つだけ（押して離す）、Shift を押しながら右Command のような組み合わせ、Option＋Space のような組み合わせを使えます。Esc でやめます。録音中は Enter で確定、Esc でキャンセルします。") {
+            Card("ショートカット", footer: "欄をクリックしてキーを押すと変更できます。右Command のような修飾キー1つだけ（押して離す）、Shift を押しながら右Command のような組み合わせ、Option＋Space のような組み合わせを使えます。Esc でやめます。録音中は Enter で確定、Esc でキャンセルします。メール返信は、返信元のメールの文を選んでから押します。チャットは文を選ばず、入力欄にカーソルを置いて押します（呼びかけ・挨拶・結びを外して貼ります）。") {
                 ShortcutRecorder(title: "音声入力の開始・停止", spec: $settings.normalHotKey, onRecording: onRecording)
-                ShortcutRecorder(title: "メール・チャット返信", spec: $settings.emailHotKey, onRecording: onRecording)
+                ShortcutRecorder(title: "メール返信（宛名・名乗り・署名つき）", spec: $settings.emailHotKey, onRecording: onRecording)
+                ShortcutRecorder(title: "チャット（用件だけ）", spec: $settings.chatHotKey, onRecording: onRecording)
             }
             Card("マイク") {
                 Row(title: "使うマイク") {
@@ -345,7 +346,7 @@ private struct SettingsView: View {
 
     private var email: some View {
         VStack(alignment: .leading, spacing: 28) {
-            Card("名乗りと署名", footer: "名乗りは、返信文の冒頭の挨拶（お世話になっております。）の直後に入ります。署名は、返信文の最後にそのまま付けます（LLM には書かせません）。チャット返信には付けません。空にすると入れません。") {
+            Card("名乗りと署名", footer: "名乗りは、返信文の冒頭の挨拶（お世話になっております。）の直後に入ります。署名は、返信文の最後にそのまま付けます（LLM には書かせません）。チャットには付けません。空にすると入れません。") {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("名乗り")
                     editor($settings.emailIntro, height: 54, placeholder: "例：株式会社〇〇の山田です。")
@@ -387,8 +388,9 @@ private struct SettingsView: View {
     }
 
     private var sameShortcut: Bool {
-        settings.normalHotKey.key.lowercased() == settings.emailHotKey.key.lowercased()
-            && Set(settings.normalHotKey.modifiers.map { $0.lowercased() }) == Set(settings.emailHotKey.modifiers.map { $0.lowercased() })
+        let keys = [settings.normalHotKey, settings.emailHotKey, settings.chatHotKey]
+            .map { "\($0.key.lowercased())|\($0.modifiers.map { $0.lowercased() }.sorted())" }
+        return Set(keys).count < keys.count
     }
 
     private var dictionary: PostProcessor.Dictionary { DictionaryEditor.dictionary(from: words) }

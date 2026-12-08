@@ -2,7 +2,17 @@ import AppKit
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
-    enum Mode: String { case normal, email }
+    /// 通常（音声入力）、メール返信（選んだメールに宛名・名乗り・署名つきで返す）、チャット（話した用件だけ。
+    /// 呼びかけ・挨拶・結びを外す）。ショートカットで決める。
+    enum Mode: String {
+        case normal, email, chat
+        /// 話した文をそのまま整える（言い直しの清書をする）モード。メールは返信文を作るので清書しない。
+        var refines: Bool { self != .email }
+        /// HUD に出す名前。
+        var label: String {
+            switch self { case .normal: ""; case .email: "メール返信"; case .chat: "チャット" }
+        }
+    }
 
     enum State: Equatable { case idle, recording(Mode), finishing }
 
@@ -37,8 +47,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var composeCancelled = false
     /// 返信文を作っている（または、そのためにモデルの読み込みを待っている）間 true。Esc でやめられる。
     var composing = false
-    /// メール返信モードの種類（録音を始めたアプリで決める）。
-    var replyKind: SelectionReader.ReplyKind = .email
     /// デバッグモードで残した直前の録音のファイル名（debug.log 用）。
     var lastRecordingName: String?
 
@@ -109,14 +117,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         hotkeys.onEvent = { [weak self] action, phase in self?.handleHotKey(action, phase) }
         learner.onCorrections = { [weak self] found in self?.collect(found) }
         prompt.onAnswer = { [weak self] c, answer in self?.answer(c, answer) }
-        hotkeys.registerMain(normal: settings.normalHotKey, email: settings.emailHotKey)
+        hotkeys.registerMain(normal: settings.normalHotKey, email: settings.emailHotKey, chat: settings.chatHotKey)
         hud.model.onSelectMic = { [weak self] name in self?.switchMic(to: name) }
         hud.model.onOpenSettings = { [weak self] in self?.openSettingsWindow() }
         watchEscapeInMenus()
         configureLLM()
         applyLaunchAtLogin()
         applyDebugMode()
-        AppLog.write("起動 activation=\(settings.activation.rawValue) normal=\(settings.normalHotKey) email=\(settings.emailHotKey)")
+        AppLog.write("起動 activation=\(settings.activation.rawValue) normal=\(settings.normalHotKey) email=\(settings.emailHotKey) chat=\(settings.chatHotKey)")
 
         Task {
             if permissions.microphone == .notDetermined { _ = await permissions.requestMicrophone() }
@@ -161,8 +169,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if phase == .down { stop() }
         case .delete:
             handleDeleteKey(phase)
-        case .normal, .email:
-            let mode: Mode = action == .email ? .email : .normal
+        case .normal, .email, .chat:
+            let mode: Mode = action == .email ? .email : action == .chat ? .chat : .normal
             switch (settings.activation, phase) {
             case (.toggle, .tap):
                 if state == .idle { start(mode) } else { stop() }
@@ -176,8 +184,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: - 録音
 
-    func start(_ mode: Mode, testFile: URL? = nil, testScreen: URL? = nil, testReply: String? = nil,
-               testKind: SelectionReader.ReplyKind? = nil) {
+    func start(_ mode: Mode, testFile: URL? = nil, testScreen: URL? = nil, testReply: String? = nil) {
         guard state == .idle else { return }
         guard testFile != nil || permissions.microphone == .granted else {
             AppLog.write("マイクが未許可のため開始しない")
@@ -186,11 +193,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         learner.finish()  // 前回の貼り付けの見張りは、ここまでの直しで締める
         AppLog.write("録音開始 mode=\(mode.rawValue)\(testFile != nil ? " test" : "")")
-        // メール返信モード：選んでいる文（返信元のメール）を読み、返信文を作るモデル（.gguf）を読み込み始める。
+        // メール返信：選んでいる文（返信元のメール）を読み、返信文を作るモデル（.gguf）を読み込み始める。
+        // チャットは選んだ文を使わない（Apple のモデルはやり取りを書き写したり、要点に無い答えを作ったりしたため）。
         emailSourceTask = nil
         if mode == .email {
-            // 録音を始めたアプリがチャット（Teams・Slack など）ならチャット返信、それ以外はメール返信。
-            replyKind = testKind ?? SelectionReader.replyKind(bundleID: NSWorkspace.shared.frontmostApplication?.bundleIdentifier)
             requestGguf()
             if let testReply {
                 emailSourceTask = Task { SelectionReader.Result(text: testReply, method: "テスト") }
@@ -209,7 +215,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         cancelRefining()
         latency.begin()
         startScreenTerms(testScreen: testScreen)
-        hud.show(label: mode == .email ? replyKind.rawValue : "",
+        hud.show(label: mode.label,
                  mic: testFile != nil ? "" : (AudioDevices.resolve(settings.inputDevice)?.name ?? "なし"),
                  devices: AudioDevices.inputDevices().map(\.name))
         if testFile == nil { playSound(start: true) }
@@ -224,7 +230,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     if case .recording = state { updatesWhileRecording += 1 }
                     // 確定した区間は、その場で辞書置換とフィラー削除をする。
                     if let seg = update.newSegment { processed.append(fixReadings(processor.process(seg))) }
-                    if mode == .normal, case .recording = state {
+                    if mode.refines, case .recording = state {
                         prefetchRefine(processedText + processor.process(update.volatile))
                     }
                     let volatile = PostProcessor.normalizeSpaces(update.volatile)

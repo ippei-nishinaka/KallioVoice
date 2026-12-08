@@ -25,6 +25,7 @@ Aqua Voice と同等の音声入力を、完全ローカルで実現する macOS
 1. **HotKeyManager**：グローバルホットキー。
    - 通常モード：右Command 単体のタップ（仕様当初は Option+Space。他のツールと被るため変更した）
    - メール返信モード：Shift を押しながら右Command をタップ
+   - チャットモード：Option を押しながら右Command をタップ（2026-12-09）
    - 動作は、押すたびに開始・停止するトグル方式と、押している間だけ録音するホールド方式の両方に対応する。
    - 録音中に Esc でキャンセル、Enter（テンキーの Enter も）で録音を終えて貼り付ける（2026-12-05）。録音中に Delete で、HUD に見えている最後の1文字を消す（押し続けると 0.45秒後から 0.06秒ごとに繰り返す。2026-12-08）。
    - 右Command と左Command は、キーコード（右 54）と左右を区別するフラグ（NX_DEVICERCMDKEYMASK 0x10）で見分けており、左Command では始まらない。確かめやすいよう、録音を始めるたびに `app.log` に「録音開始 mode=…」を書く。
@@ -102,6 +103,7 @@ KallioVoice/                ← 2026-12-05 に旧名 LocalVoice から改名
     ├── TranscriptionEngine.swift, OverlayHUD.swift
     ├── PostProcessor.swift, PasteHelper.swift, LatencyLogger.swift
     ├── DeleteTracker.swift         # 録音中に Delete で消した文字を、認識の書き換え後も消したままにする
+    ├── ChatReplyCleaner.swift      # チャットモードで、先頭の呼びかけ・宛先・挨拶と末尾の結びを外す
     ├── RuleCorrector.swift, NewlineAligner.swift, SelectionReader.swift, PhysicalKeys.swift, MainThread.swift
     ├── CorrectionLearner.swift, CandidateStore.swift, CorrectionPrompt.swift
     ├── CorrectionDetector.swift    # M3
@@ -292,7 +294,7 @@ Tools/WhisperBench/             # Whisper（WhisperKit）と比べるための�
   - **git**：ユーザーが「使う」と決めた。リポジトリは `~/Desktop/claude/261205_KallioVoice`（HANDOFF.md と KallioVoice/ を含む）、ブランチ main。`.gitignore` でビルドの成果物を除く。
   - **使っていないモデルを削除**：GPT-OSS Swallow 20B・Gemma 3 4B・Whisper（約16GB）と WhisperBench のビルド成果物。残すのは Gemma 4 26B A4B だけ。
   - **メール返信で返信元の文が消えていた**：選んだまま Cmd+V すると選択が返信文に置き換わる。貼る前に選択を解除してカーソルを選んでいた文の先頭に置き（アクセシビリティで選択範囲を長さ0にし、効かなければ ← キー。`PasteHelper.collapseSelectionToStart`）、メールは返信文の後ろに空行を入れる。実機での確認はユーザー待ち。
-  - **チャット返信**：録音を始めたアプリが Teams・Slack・LINE・Discord・メッセージ・Chatwork・Google Chat なら「チャット返信」（`SelectionReader.ReplyKind`）。`LLMRefiner.chatPrompt`：選んだやり取り（複数人の発言）と要点から、要点に相手があればその人のその発言への返信、無ければ要点と最も関係する発言への返信にする。流れを踏まえ、チャットらしく短く、宛名・挨拶・結びなし、丁寧さはやり取りに合わせる、事実を作らない。やり取りは末尾 2500 文字を渡す。テスト：`kind=chat`。架空の Teams のやり取り（3人）で「佐藤さんに。価格表の更新ありがとうございます。…」→「佐藤さん、価格表の更新ありがとうございます。更新したらチャットで教えてください。」（Gemma 4、最初の文字 0.63秒、完成 0.98秒）。
+  - **チャット返信**（2026-12-09 にチャットモードへ置き換え。下の「メールとチャットを分けた」）：録音を始めたアプリが Teams・Slack・LINE・Discord・メッセージ・Chatwork・Google Chat なら「チャット返信」（`SelectionReader.ReplyKind`）。`LLMRefiner.chatPrompt`：選んだやり取り（複数人の発言）と要点から、要点に相手があればその人のその発言への返信、無ければ要点と最も関係する発言への返信にする。流れを踏まえ、チャットらしく短く、宛名・挨拶・結びなし、丁寧さはやり取りに合わせる、事実を作らない。やり取りは末尾 2500 文字を渡す。テスト：`kind=chat`。架空の Teams のやり取り（3人）で「佐藤さんに。価格表の更新ありがとうございます。…」→「佐藤さん、価格表の更新ありがとうございます。更新したらチャットで教えてください。」（Gemma 4、最初の文字 0.63秒、完成 0.98秒）。
   - **高度な設定**：`debugMode`（既定オン）：音声入力の音声を recordings/ に、本文（raw・pre・out・LLM の答え・改行を見つける認識の結果）を debug.log に残す（端末内だけ。app.log には今までどおり本文を書かない）。「ログと録音を消す…」（確認あり）は app.log・debug.log・latency.jsonl・test.log と recordings/ の録音を消す（正解の .truth.tsv が付いた録音は残す。`LogFiles.clear`）。メニューに「● デバッグモード：音声と詳細なログを残しています」。
   - **CPU の負荷**（本人の90秒の録音をテストで流し、`top` で1秒ごと。音声認識はアプリとは別の localspeechrecognition プロセスで動く。測定中 Steam が CPU を約100%使っていた）：待機中 0%、hybrid（3つの認識）録音中 平均 17.3%（アプリ 2.7%＋認識 14.6%）最大 64%、認識1つ（speech）平均 3.1% 最大 25%（コア1つ分を100%とした値。コアは10個）。GPU・Neural Engine の使用は powermetrics（管理者権限）が要るので測っていない。
   - **Xcode**：App Store のページを開いた（入手はユーザー）。入れた後は `sudo xcode-select -s /Applications/Xcode.app` と `sudo xcodebuild -license accept` が要る。build-app.sh は xcode-select が Command Line Tools のときだけ 26 系の SDK を選ぶので、Xcode に切り替えれば Xcode の SDK でビルドする。
@@ -334,3 +336,9 @@ Tools/WhisperBench/             # Whisper（WhisperKit）と比べるための�
   - `HotKeyManager.setEscapeEnabled` は Enter・Delete も奪うようになったので `setRecordingKeys` に名前を変えた。
   - 設定画面の辞書（検索・追加・削除・よみがな順・保存の形への変換）を `DictionaryEditor` に分けた。検索の文字は辞書の項目を離れると消える（前は設定画面を閉じるまで残っていた）。
   - 小さな違い：返信文を Esc でやめたとき、テスト音声の印（`testFile`）を消していなかった（テスト音声では Esc を奪わないので起きない）。待機に戻すときに必ず消すようにした。
+- **メールとチャットを分けた（2026-12-09、ユーザーの要望「メールモード（〇〇様、名乗る、署名）とチャットモード（用件だけ）をわけたい」）**：前は Shift＋右Command で、録音を始めたアプリ（Teams・Slack など）を見てメールかチャットかを決めていた。ショートカットで決めるようにした。
+  - メール返信：Shift＋右Command（`emailHotKey`）。今までどおり、選んだメールと要点から宛名・挨拶・名乗り・本文・結びを LLM で作り、署名を付ける。
+  - チャット：Option＋右Command（`chatHotKey`、設定画面で変えられる。3つのショートカットが重なると保存できない）。`Mode.chat`。文を選ばず（`SelectionReader` を呼ばない）、通常モードと同じ流れ（言い直しの決まりごと・清書）で整えたあと、`ChatReplyCleaner` で先頭の呼びかけ（「田中さん、」「@tanaka 」。後ろが「、」・空白・改行のときだけ）・宛先（「〇〇さんへ」「〇〇さん宛て」。「〇〇さんへの」は残す）・挨拶（お疲れ様です・お世話になっております など）と、末尾の結び（よろしくお願いします・以上です など。文の頭から結びだけのとき）を外す。全部消えるなら元のまま。「〇〇さんに」は用件のこと（「山田さんに確認します」）があるので外さない。latency の llm に `chat-trim`。
+  - LLM で書き直さない理由：Apple のモデル（今の設定）で試すと、やり取りを渡すとやり取りを書き写し、要点だけを渡して整えさせても、質問に答える（「申請は済んでいますか」→「申請は完了しています」）、要点に無い数を作る（「何人分残ってますか」→「10人分残っています」）、「山田さんに確認して」の「山田さんに」を消す、が8件中4件あった。`LLMRefiner.chatPrompt` と `SelectionReader.ReplyKind`（アプリで決める）は消した。
+  - カーソル：チャットは選択を読まないので、入力欄にカーソルを置いたまま押すだけ（前は、やり取りを選んでから押し、録音中に入力欄をクリックし直す必要があった。`collapseSelectionToStart` もメールだけ）。
+  - テスト：`ChatReplyCleaner` の単体テスト（15件、test-phonetic.sh の7つ目）。`kalliovoice://testfile?mode=chat&path=…`（`kind=chat` は mode=chat と同じ）。`say -v Kyoko` の4文：「田中さん、お疲れ様です。画面の部分は今日の17時までに共有します。よろしくお願いします。」→「画面の部分は今日の17時までに共有します。」、「佐藤さんへ。了解です…」→「了解です。それで進めてください。」、「山田さんに確認してから折り返します。」はそのまま、「鈴木さん宛て。…済んでいますか？」→「アカウントの申請は済んでいますか？」。メール返信（epoints）は前と同じく宛名・挨拶・名乗り・結びがある。
